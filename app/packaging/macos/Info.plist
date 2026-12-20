@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleDevelopmentRegion</key>
+    <string>ru</string>
+    <key>CFBundleDisplayName</key>
+    <string>Ferrite RDP</string>
+    <key>CFBundleExecutable</key>
+    <string>Ferrite RDP</string>
+    <key>CFBundleIconFile</key>
+    <string>AppIcon</string>
+    <key>CFBundleIdentifier</key>
+    <string>io.ferrite.FerriteRDP</string>
+    <key>CFBundleInfoDictionaryVersion</key>
+    <string>6.0</string>
+    <key>CFBundleName</key>
+    <string>Ferrite RDP</string>
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
+    <key>CFBundleShortVersionString</key>
+    <string>0.3.0</string>
+    <key>CFBundleVersion</key>
+    <string>3</string>
+    <key>LSApplicationCategoryType</key>
+    <string>public.app-category.productivity</string>
+    <key>LSMinimumSystemVersion</key>
+    <string>11.0</string>
+    <key>NSDesktopFolderUsageDescription</key>
+    <string>Access files on your Desktop that you copy for transfer to an RDP session.</string>
+    <key>NSDocumentsFolderUsageDescription</key>
+    <string>Access files in Documents that you copy for transfer to an RDP session.</string>
+    <key>NSDownloadsFolderUsageDescription</key>
+    <string>Access files in Downloads that you copy for transfer to an RDP session.</string>
+    <key>NSHighResolutionCapable</key>
+    <true/>
+    <key>NSHumanReadableCopyright</key>
+    <string>© 2026 Ferrite RDP contributors</string>
+    <key>NSLocalNetworkUsageDescription</key>
+    <string>Connect to RDP servers on the local network.</string>
+    <key>NSPrincipalClass</key>
+    <string>NSApplication</string>
+    <key>NSRemovableVolumesUsageDescription</key>
+    <string>Access files on removable volumes that you copy for transfer to an RDP session.</string>
+    <key>NSSupportsAutomaticGraphicsSwitching</key>
+    <true/>
+</dict>
+</plist>

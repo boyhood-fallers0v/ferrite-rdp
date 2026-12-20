@@ -1,0 +1,7 @@
+# Build output — outside the repository (app/.cargo/config.toml builds into build/).
+/build/
+/target/
+
+# Other artefacts.
+.DS_Store
+*.log

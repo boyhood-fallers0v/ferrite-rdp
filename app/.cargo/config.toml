@@ -1,0 +1,4 @@
+# Sources and settings live in app/; build output goes to build/.
+# The path below is relative to this file: app/../build/target.
+[build]
+target-dir = "../build/target"

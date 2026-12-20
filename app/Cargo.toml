@@ -1,0 +1,65 @@
+[package]
+name = "ferrite-rdp"
+version = "0.3.0"
+edition = "2024"
+rust-version = "1.95"
+description = "Cross-platform RDP client with clipboard sharing and a built-in password manager"
+license-file = "../LICENSE"
+
+[[bin]]
+name = "ferrite-rdp"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = "1"
+arboard = "3"
+directories = "6"
+fs2 = "0.4"
+eframe = { version = "0.38", default-features = false, features = ["clipboard", "default_fonts", "glow", "wayland", "x11"] }
+egui = "0.38"
+ironrdp = { git = "https://github.com/Devolutions/IronRDP.git", rev = "d60396edc089256e4d0c5e9d3358e6bc92f08190", features = ["client", "client-clipboard", "cliprdr", "connector", "input", "pdu", "session", "rustls"] }
+ironrdp-cliprdr-native = { git = "https://github.com/Devolutions/IronRDP.git", rev = "d60396edc089256e4d0c5e9d3358e6bc92f08190" }
+image = { version = "0.25", default-features = false, features = ["png"] }
+ironrdp-tls = { git = "https://github.com/Devolutions/IronRDP.git", rev = "d60396edc089256e4d0c5e9d3358e6bc92f08190" }
+rand = "0.9"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+smallvec = "1"
+sys-locale = "0.3"
+tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "sync", "time"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+uuid = { version = "1", features = ["v4"] }
+zeroize = "1"
+winit = "0.30"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+core-foundation = "0.10"
+core-foundation-sys = "0.8"
+libc = "0.2"
+# The same versions winit is built with; they let the application reach its own windows.
+objc2 = "0.5"
+objc2-app-kit = { version = "0.2", features = ["NSResponder", "NSScreen", "NSView", "NSWindow"] }
+objc2-foundation = "0.2"
+
+[dev-dependencies]
+async-trait = "0.1"
+# Unlocks the crate's `macos_test_support`: the test for a folder larger than the previous 1000-entry limit needs it.
+ironrdp-cliprdr-native = { git = "https://github.com/Devolutions/IronRDP.git", rev = "d60396edc089256e4d0c5e9d3358e6bc92f08190", features = ["__test"] }
+ironrdp-displaycontrol = { git = "https://github.com/Devolutions/IronRDP.git", rev = "d60396edc089256e4d0c5e9d3358e6bc92f08190" }
+ironrdp-dvc = { git = "https://github.com/Devolutions/IronRDP.git", rev = "d60396edc089256e4d0c5e9d3358e6bc92f08190" }
+ironrdp-egfx = { git = "https://github.com/Devolutions/IronRDP.git", rev = "d60396edc089256e4d0c5e9d3358e6bc92f08190" }
+ironrdp-svc = { git = "https://github.com/Devolutions/IronRDP.git", rev = "d60396edc089256e4d0c5e9d3358e6bc92f08190" }
+ironrdp-server = { git = "https://github.com/Devolutions/IronRDP.git", rev = "d60396edc089256e4d0c5e9d3358e6bc92f08190", features = ["helper", "egfx"] }
+rcgen = "0.14"
+tempfile = "3"
+
+# Local copies of IronRDP crates. `ironrdp-client`: the resize finishes even when the
+# server restarts the graphics pipeline without reactivating the session. `ironrdp-cliprdr-native`:
+# a macOS file list no longer stops at a folder such as `node_modules` (README, "Architecture").
+# `ironrdp-cliprdr`: the receive limit for file lists is raised to the send limit; otherwise the
+# receiving side rejects a list we ourselves offer (README, "Architecture").
+[patch."https://github.com/Devolutions/IronRDP.git"]
+ironrdp-client = { path = "vendor/ironrdp-client" }
+ironrdp-cliprdr-native = { path = "vendor/ironrdp-cliprdr-native" }
+ironrdp-cliprdr = { path = "vendor/ironrdp-cliprdr" }

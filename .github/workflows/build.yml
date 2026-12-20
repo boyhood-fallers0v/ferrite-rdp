@@ -1,0 +1,63 @@
+name: build
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  test:
+    name: ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+
+      # app/.cargo/config.toml puts the build into build/target; the cache follows it.
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: app -> build/target
+
+      - name: Linux dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential cmake pkg-config \
+            libxkbcommon-dev libwayland-dev libx11-dev libgl1-mesa-dev
+
+      - name: Windows NASM
+        if: runner.os == 'Windows'
+        uses: ilammy/setup-nasm@v1
+
+      - name: Format
+        working-directory: app
+        run: cargo fmt --all -- --check
+
+      - name: Clippy
+        working-directory: app
+        run: cargo clippy --all-targets --locked -- -D warnings
+
+      - name: Tests
+        working-directory: app
+        run: cargo test --all-targets --locked
+
+      - name: Release build
+        working-directory: app
+        run: cargo build --release --locked
+
+      - name: Upload binary
+        uses: actions/upload-artifact@v4
+        with:
+          name: ferrite-rdp-${{ matrix.os }}
+          path: |
+            build/target/release/ferrite-rdp
+            build/target/release/ferrite-rdp.exe
+          if-no-files-found: warn
