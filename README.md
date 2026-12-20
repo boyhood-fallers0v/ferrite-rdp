@@ -4,6 +4,14 @@ A cross-platform RDP client in Rust for macOS, Windows and Linux — a replaceme
 
 [![License: MITNC-1.0](https://img.shields.io/badge/License-MITNC--1.0-red.svg)](LICENSE)
 
+[**Download the latest release**](https://github.com/boyhood-fallers0v/ferrite-rdp/releases/latest) for macOS (Apple Silicon), Windows and Linux.
+
+## Screenshots
+
+![Ferrite RDP — connections, a live session, settings and the connection editor](docs/screenshots/preview.png)
+
+*Screenshots use demo data. Full-size images: [connections](docs/screenshots/connections.png), [live session](docs/screenshots/session.png), [settings](docs/screenshots/settings.png), [connection editor](docs/screenshots/connection-editor.png).*
+
 ## What's new in 0.3
 
 - **Connections open in a new window or in a tab.** Choose in "Settings → Sessions". In tab mode all sessions live in one window, and the session's top bar becomes a browser-style tab strip: a state dot, the name and address, and a close cross on each tab. Switching tabs does not reconnect sessions — background sessions keep running.
@@ -54,6 +62,16 @@ A cross-platform RDP client in Rust for macOS, Windows and Linux — a replaceme
 - Exchange connections as standard `.rdp` files: import from Windows App, mstsc and FreeRDP, export for Windows App, mstsc, FreeRDP and Remmina.
 - Closing the manager window minimizes it to the Dock; after returning from the Dock the window accepts clicks again; quit via Dock/menu or "Settings → Quit application".
 - Light and dark themes; dark theme brightness, accent color and default card color are configurable.
+
+## Download
+
+Prebuilt archives are on the [Releases](https://github.com/boyhood-fallers0v/ferrite-rdp/releases/latest) page.
+
+- **macOS (Apple Silicon)** — `ferrite-rdp-0.3.0-macos-arm64.zip`, with an ad-hoc signed `Ferrite RDP.app` and the docs. Unzip it, move the app to Applications and open it.
+- **Windows (x86-64)** — `ferrite-rdp-0.3.0-windows-x86_64.zip`. Unzip it and run `ferrite-rdp.exe`.
+- **Linux (x86-64)** — `ferrite-rdp-0.3.0-linux-x86_64.tar.gz`. Extract it, then run `./ferrite-rdp` (needs a Wayland or X11 desktop with OpenGL).
+
+The Windows and Linux binaries are not code-signed; the macOS app is ad-hoc signed. The archives are produced by the [build workflow](.github/workflows/build.yml); the source code to build them yourself is below.
 
 ## Build
 
