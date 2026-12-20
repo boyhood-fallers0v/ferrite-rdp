@@ -1143,9 +1143,10 @@ fn attach_native_clipboard(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(target_os = "macos")]
+    use crate::rdptest::{CLIPBOARD_LOCK, FileRead, RemoteFile, TestPasteboard, TestServer};
     use crate::rdptest::{
-        CLIPBOARD_LOCK, FileRead, INITIAL_SIZE, POINTER_HOTSPOT, RemoteFile, SQUARE_RGB,
-        TestPasteboard, TestServer, shows_the_square, start_pipeline_reset_server,
+        INITIAL_SIZE, POINTER_HOTSPOT, SQUARE_RGB, shows_the_square, start_pipeline_reset_server,
         start_test_server,
     };
     use ironrdp::session::{GracefulDisconnectReason, SessionErrorExt as _};
