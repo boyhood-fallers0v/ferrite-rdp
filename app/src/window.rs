@@ -1028,6 +1028,7 @@ mod tests {
         assert_eq!(restore_position(lost, &[], None, OFFSET), None);
     }
 
+    #[cfg(target_os = "macos")]
     fn wait_for(flag: &std::sync::atomic::AtomicBool) -> bool {
         use std::sync::atomic::Ordering;
         use std::time::Instant;

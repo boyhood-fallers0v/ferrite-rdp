@@ -225,6 +225,7 @@ struct TestClipboardState {
     requests: HashMap<u32, bool>,
     /// What the server read for each answered request.
     contents: HashMap<u32, FileRead>,
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     next_stream_id: u32,
 }
 
@@ -362,6 +363,7 @@ impl TestClipboard {
     }
 
     /// Pastes the file list the client announced last: the server asks for it.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     fn paste_file_list(&self) -> bool {
         let state = self.state();
         let (Some(events), Some(format)) = (state.events.clone(), state.file_lists.last().copied())
@@ -377,6 +379,7 @@ impl TestClipboard {
 
     /// Sends a request for file `index` of the pasted list and returns the stream ID to read its
     /// answer under.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     fn request_file(
         &self,
         index: usize,
@@ -593,6 +596,7 @@ impl RdpServerDisplay for TestHandler {
 pub(crate) struct TestServer {
     port: u16,
     display: Arc<TestDisplay>,
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     clipboard: TestClipboard,
     /// Keeps the certificate files on disk for as long as the server runs.
     pub(crate) certificates: tempfile::TempDir,
@@ -620,31 +624,37 @@ impl TestServer {
 
     /// How many format lists the client sent on the clipboard channel. Zero while the channel
     /// is not initialized, one after the answer that initializes it.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub(crate) fn format_lists(&self) -> usize {
         self.clipboard.state().format_lists
     }
 
     /// How many of them announce files.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub(crate) fn file_lists(&self) -> usize {
         self.clipboard.state().file_lists.len()
     }
 
     /// The file lists the server received when a test pasted them, oldest first.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub(crate) fn pasted_lists(&self) -> Vec<Vec<RemoteFile>> {
         self.clipboard.state().pasted_lists.clone()
     }
 
     /// What the server read for a request, once the client answered it.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub(crate) fn file_contents(&self, stream_id: u32) -> Option<FileRead> {
         self.clipboard.state().contents.get(&stream_id).cloned()
     }
 
     /// Pastes the file list the client announced last, as Explorer does on a paste.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub(crate) fn paste_file_list(&self) -> bool {
         self.clipboard.paste_file_list()
     }
 
     /// Asks for the size of file `index` of the pasted list; returns where to read the answer.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub(crate) fn file_size(&self, index: usize) -> Option<u32> {
         self.clipboard
             .request_file(index, FileContentsFlags::SIZE, 0, 8)
@@ -652,6 +662,7 @@ impl TestServer {
 
     /// Asks for up to `length` bytes of file `index` from `position`; returns where to read the
     /// answer.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub(crate) fn file_bytes(&self, index: usize, position: u64, length: u32) -> Option<u32> {
         self.clipboard
             .request_file(index, FileContentsFlags::RANGE, position, length)
