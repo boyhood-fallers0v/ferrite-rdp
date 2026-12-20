@@ -8,9 +8,9 @@ A cross-platform RDP client in Rust for macOS, Windows and Linux — a replaceme
 
 ## Screenshots
 
-![Ferrite RDP — connections, a live session, settings and the connection editor](docs/screenshots/preview.png)
+![Ferrite RDP — connections, the compact list view, a live session, settings and the connection editor](docs/screenshots/preview.png)
 
-*Screenshots use demo data. Full-size images: [connections](docs/screenshots/connections.png), [live session](docs/screenshots/session.png), [settings](docs/screenshots/settings.png), [connection editor](docs/screenshots/connection-editor.png).*
+*Screenshots use demo data. Full-size images: [connections](docs/screenshots/connections.png), [compact list](docs/screenshots/connections-list.png), [live session](docs/screenshots/session.png), [settings](docs/screenshots/settings.png), [connection editor](docs/screenshots/connection-editor.png).*
 
 ## What's new in 0.3
 
