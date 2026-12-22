@@ -20,6 +20,8 @@ A cross-platform RDP client in Rust for macOS, Windows and Linux — a replaceme
 - Preview of the last session screen: on the card and as a small image in the compact-list row.
 - Dynamic resolution when resizing the session window; fixed mode for an unchanged resolution.
 - Clipboard between this computer and the guest: text, images, files; synchronization for the active session window only. Inside a session, copying uses this system's keys.
+- One connection manager per profile: launching the app again restores the existing manager window instead of creating a second manager. Each session window, tab window and the editor is still a separate process by design.
+- An idle RDP session sends a harmless mouse move at the same remote position every 30 seconds, so idle policies and NAT timeouts do not silently drop it.
 - Remote cursor shapes are drawn over the session picture.
 - Power-efficient: the session window sleeps until events arrive instead of using a timer, and updates the picture only for changed screen regions.
 - The session window size is remembered per connection.
@@ -34,9 +36,9 @@ A cross-platform RDP client in Rust for macOS, Windows and Linux — a replaceme
 
 Prebuilt archives are on the [Releases](https://github.com/boyhood-fallers0v/ferrite-rdp/releases/latest) page.
 
-- **macOS (Apple Silicon)** — `ferrite-rdp-0.3.1-macos-arm64.zip`, with an ad-hoc signed `Ferrite RDP.app`. Unzip it, move the app to Applications and open it.
-- **Windows (x86-64)** — `ferrite-rdp-0.3.1-windows-x86_64.zip`. Unzip it and run `ferrite-rdp.exe`.
-- **Linux (x86-64)** — `ferrite-rdp-0.3.1-linux-x86_64.tar.gz`. Extract it, then run `./ferrite-rdp` (needs a Wayland or X11 desktop with OpenGL).
+- **macOS (Apple Silicon)** — `ferrite-rdp-0.3.2-macos-arm64.zip`, with an ad-hoc signed `Ferrite RDP.app`. Unzip it, move the app to Applications and open it.
+- **Windows (x86-64)** — `ferrite-rdp-0.3.2-windows-x86_64.zip`. Unzip it and run `ferrite-rdp.exe`.
+- **Linux (x86-64)** — `ferrite-rdp-0.3.2-linux-x86_64.tar.gz`. Extract it, then run `./ferrite-rdp` (needs a Wayland or X11 desktop with OpenGL).
 
 The Windows and Linux binaries are not code-signed; the macOS app is ad-hoc signed. All three archives are assembled from binaries produced by the [build workflow](.github/workflows/build.yml); the source code to build them yourself is below.
 
@@ -234,6 +236,7 @@ app/src/theme.rs       themes, brightness, accent, card colors, color sample row
 app/src/window.rs      bringing a window back on screen, storing size/position/state in window.json, full screen via the green button on macOS
 app/src/i18n.rs        languages and translations
 app/src/keyboard_lang.rs macOS layout switching
+app/src/single_instance.rs one manager per profile; reveal the existing manager on Windows
 app/src/keymap.rs      egui::Key → PC/AT scancode
 app/src/uitest.rs      tests only: frames, clicks and widget coordinates without a window
 app/src/rdptest.rs     tests only: local RDP server with a graphics pipeline for end-to-end session tests

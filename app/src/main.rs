@@ -9,6 +9,7 @@ mod manager;
 mod rdptest;
 mod session;
 mod session_app;
+mod single_instance;
 mod store;
 mod tabs_app;
 mod theme;
@@ -74,6 +75,17 @@ fn main() -> eframe::Result {
         return Ok(());
     }
 
+    let _manager_instance = match single_instance::acquire(&data_dir) {
+        Ok(Some(guard)) => Some(guard),
+        Ok(None) => {
+            single_instance::reveal_running_manager();
+            return Ok(());
+        }
+        Err(error) => {
+            tracing::warn!(%error, "Could not create the manager instance lock");
+            None
+        }
+    };
     manager::run(store_path, data_dir)
 }
 

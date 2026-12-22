@@ -980,6 +980,7 @@ impl eframe::App for SessionApp {
     fn logic(&mut self, ctx: &Context, frame: &mut eframe::Frame) {
         self.screen_guard
             .keep(ctx, frame.winit_window(), egui::vec2(140.0, 90.0));
+        crate::window::wake_while_minimized(ctx, frame.winit_window());
 
         if ctx.input(|input| input.viewport().close_requested()) && !self.allow_close {
             self.save_preview();

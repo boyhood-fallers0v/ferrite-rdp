@@ -1,6 +1,6 @@
 [package]
 name = "ferrite-rdp"
-version = "0.3.1"
+version = "0.3.2"
 edition = "2024"
 rust-version = "1.95"
 description = "Cross-platform RDP client with clipboard sharing and a built-in password manager"

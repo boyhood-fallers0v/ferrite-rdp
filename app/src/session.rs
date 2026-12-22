@@ -975,6 +975,9 @@ fn build_config(
         .with_desktop_scale_factor(scale_factor)
         .with_autologon(true)
         .with_compression(true)
+        // A quiet RDP session can otherwise be dropped by an idle policy or a NAT timeout.
+        // The client sends a harmless mouse move at the same remote position every 30 s.
+        .with_input_keepalive_interval(Duration::from_secs(30))
         // Opens Display Control, with which the server changes the session resolution when
         // the window is resized, without reconnecting. Only a dynamic connection resizes;
         // a fixed one keeps the bitmap updates it always used.
@@ -1371,6 +1374,10 @@ mod tests {
         let config = build_config(&entry, "secret", &Settings::default(), 100).expect("config");
         assert_eq!(config.destination().name(), "127.0.0.1");
         assert_eq!(config.destination().port(), 3389);
+        assert_eq!(
+            config.input_keepalive_interval(),
+            Some(Duration::from_secs(30))
+        );
         // Without the graphics pipeline, real servers offer no Display Control.
         assert!(config.connector().support_dyn_vc_gfx_protocol);
         let fixed = build_config(

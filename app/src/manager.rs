@@ -1780,6 +1780,7 @@ impl eframe::App for ManagerApp {
 
         self.screen_guard
             .keep(ctx, frame.winit_window(), vec2(120.0, 80.0));
+        window::wake_while_minimized(ctx, frame.winit_window());
         self.native_window = frame.winit_window().cloned();
         // egui does not see the window come back from the Dock on macOS; its "minimized" flag
         // stays true and eframe then runs only the logic, leaving the window frozen.

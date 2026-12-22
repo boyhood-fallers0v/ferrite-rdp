@@ -391,7 +391,8 @@ impl EditorApp {
 }
 
 impl eframe::App for EditorApp {
-    fn logic(&mut self, ctx: &Context, _frame: &mut eframe::Frame) {
+    fn logic(&mut self, ctx: &Context, frame: &mut eframe::Frame) {
+        crate::window::wake_while_minimized(ctx, frame.winit_window());
         if self.started.elapsed().as_millis() < 700 {
             ctx.request_repaint_after(std::time::Duration::from_millis(100));
         }

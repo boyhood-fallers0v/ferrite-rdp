@@ -8,6 +8,11 @@ use serde::{Deserialize, Serialize};
 use winit::monitor::MonitorHandle;
 use winit::window::Window;
 
+/// How often a minimized window asks to be looked at again. The operating system may not
+/// deliver a redraw after restoring a window that was minimized from the taskbar; this wake
+/// lets the app detect the restored native window and paint again.
+const MINIMIZED_RECHECK: Duration = Duration::from_millis(250);
+
 /// The shape of the manager window and the place it took on the screen, kept in
 /// `window.json` of the data folder, so the next start opens the window where it was left.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -119,6 +124,22 @@ pub fn native_window_state(window: Option<&Arc<Window>>) -> Option<(bool, bool)>
 /// window frozen. The window itself knows that it is back.
 pub fn stale_minimized(reported: Option<bool>, actual: Option<bool>) -> bool {
     reported == Some(true) && actual == Some(false)
+}
+
+/// Whether a hidden window should keep a slow wake-up scheduled.
+pub fn should_recheck_minimized(reported: Option<bool>, actual: Option<bool>) -> bool {
+    reported == Some(true) || actual == Some(true)
+}
+
+/// Keep a slow watchdog alive while the window is minimized. On Windows eframe runs only
+/// `App::logic` for minimized windows, and a missing native restore event otherwise leaves
+/// the window with no further frames. The next wake re-reads the real window state.
+pub fn wake_while_minimized(ctx: &egui::Context, window: Option<&Arc<Window>>) {
+    let reported = ctx.input(|input| input.viewport().minimized);
+    let actual = window.and_then(|window| window.is_minimized());
+    if should_recheck_minimized(reported, actual) {
+        ctx.request_repaint_after(MINIMIZED_RECHECK);
+    }
 }
 
 /// The saved place fitted into the usable area of the screen it was on. A window that was
@@ -969,6 +990,32 @@ mod tests {
         assert!(!stale_minimized(Some(false), Some(false)));
         assert!(!stale_minimized(Some(true), None));
         assert!(!stale_minimized(None, Some(false)));
+    }
+
+    #[test]
+    fn a_minimized_window_keeps_a_wake_up_scheduled() {
+        assert!(should_recheck_minimized(Some(true), None));
+        assert!(should_recheck_minimized(Some(false), Some(true)));
+        assert!(!should_recheck_minimized(Some(false), Some(false)));
+        assert!(!should_recheck_minimized(None, None));
+    }
+
+    #[test]
+    fn a_minimized_viewport_requests_a_wake_up() {
+        let ctx = egui::Context::default();
+        let mut input = egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(400.0, 300.0))),
+            ..Default::default()
+        };
+        input
+            .viewports
+            .get_mut(&egui::ViewportId::ROOT)
+            .expect("the window")
+            .minimized = Some(true);
+        let mut output = ctx.run_ui(input, |ui| wake_while_minimized(ui.ctx(), None));
+        output.textures_delta.clear();
+        let delay = output.viewport_output[&egui::ViewportId::ROOT].repaint_delay;
+        assert!(delay <= MINIMIZED_RECHECK, "repaint delay was {delay:?}");
     }
 
     #[test]
