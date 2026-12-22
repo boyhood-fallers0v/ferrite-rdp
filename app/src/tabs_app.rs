@@ -9,8 +9,8 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use egui::{
-    Align, Color32, Context, CornerRadius, Label, Layout, Margin, RichText, Sense, Stroke, Ui,
-    pos2, vec2,
+    Align, Color32, Context, CornerRadius, FontId, Label, Layout, Margin, RichText, Sense, Stroke,
+    Ui, pos2, vec2,
 };
 
 use crate::i18n::T;
@@ -19,13 +19,33 @@ use crate::store::{Connection, Settings, Store};
 use crate::theme::{self, Palette};
 
 /// The height of the strip of tabs: the toolbar of the window of a session.
-const TAB_STRIP_HEIGHT: f32 = 52.0;
+const TAB_STRIP_HEIGHT: f32 = 36.0;
 /// The width of one tab of the strip.
 const TAB_WIDTH: f32 = 188.0;
-const TAB_MIN_WIDTH: f32 = 96.0;
+/// The smallest width of a tab whose title is short; longer titles widen the minimum.
+const TAB_MIN_WIDTH: f32 = 72.0;
 /// How much of the strip the tabs keep free at its top, for their rounded corners.
-const TAB_TOP: f32 = 6.0;
-const TAB_GAP: f32 = 4.0;
+const TAB_TOP: f32 = 4.0;
+const TAB_GAP: f32 = 2.0;
+/// The thin bar under the tabs that appears when they no longer fit horizontally.
+const TAB_SCROLLBAR_HEIGHT: f32 = 3.0;
+const TAB_TITLE_SIZE: f32 = 12.5;
+const TAB_TEXT_LEFT: f32 = 9.0;
+const TAB_DOT: f32 = 8.0;
+const TAB_DOT_GAP: f32 = 4.0;
+const TAB_CLOSE: f32 = 16.0;
+const TAB_CLOSE_GAP: f32 = 4.0;
+const TAB_CLOSE_RIGHT: f32 = 4.0;
+const TAB_CLOSE_TOP: f32 = 3.0;
+/// The session buttons share the compact scale of the strip instead of the large forms.
+const TAB_ACTION_TEXT_SIZE: f32 = 12.0;
+const TAB_ACTION_PAD_X: f32 = 8.0;
+const TAB_ACTION_PAD_Y: f32 = 3.0;
+const TAB_ACTION_HEIGHT: f32 = 26.0;
+const TAB_ACTION_GAP: f32 = 6.0;
+/// Everything in a tab apart from its title: left inset, dot, gaps and the close button.
+const TAB_CHROME_WIDTH: f32 =
+    TAB_TEXT_LEFT + TAB_DOT + TAB_DOT_GAP + TAB_CLOSE_GAP + TAB_CLOSE + TAB_CLOSE_RIGHT;
 /// How often the window looks for a connection to open in a new tab.
 const REQUEST_SCAN: Duration = Duration::from_millis(200);
 const CONTROL_CHECK: Duration = Duration::from_millis(250);
@@ -363,8 +383,8 @@ impl TabsApp {
     }
 
     /// The strip of tabs: one tab per session, the buttons of the session that shows at its
-    /// right end. A tab is the dot of its state, its name and address; the words of the state
-    /// and of the clipboard are in the tooltips.
+    /// right end. A compact tab is the dot of its state, its name and its close cross; the
+    /// address, the words of the state and the clipboard are in the tooltips.
     fn render_tab_strip(&mut self, ui: &mut Ui) {
         let palette = self.palette;
         let t = self.t;
@@ -382,7 +402,7 @@ impl TabsApp {
             }))
             .show(ui, |ui| {
                 let strip = ui.max_rect();
-                let strip_height = strip.height();
+                let tab_height = (strip.height() - TAB_SCROLLBAR_HEIGHT).max(0.0);
                 let has_session = self.tabs[self.active].has_session();
                 let keyboard_label = if self.tabs[self.active].keyboard_capture() {
                     t.keyboard_session
@@ -392,32 +412,33 @@ impl TabsApp {
                 // How much the buttons of the session really take: their words differ from
                 // language to language, and a guess once put them over the tabs.
                 let actions_width = if has_session {
-                    let font = ui
-                        .style()
-                        .text_styles
-                        .get(&egui::TextStyle::Body)
-                        .cloned()
-                        .unwrap_or_else(|| egui::FontId::proportional(14.0));
+                    let font = FontId::proportional(TAB_ACTION_TEXT_SIZE);
                     let width = |text: &str| {
                         ui.painter()
                             .layout_no_wrap(text.to_owned(), font.clone(), Color32::PLACEHOLDER)
                             .rect
                             .width()
+                            .ceil()
                     };
-                    let button =
-                        |text: &str| width(text) + ui.spacing().button_padding.x * 2.0 + 2.0;
+                    let button = |text: &str| width(text) + TAB_ACTION_PAD_X * 2.0 + 2.0;
+                    let has_clipboard = self.tabs[self.active].tab_info().clipboard.is_some();
                     let needed = button(t.disconnect)
                         + button(t.ctrl_alt_del)
                         + button(keyboard_label)
-                        + ui.spacing().item_spacing.x * 3.0
-                        + 14.0;
-                    (needed + 12.0).min(strip.width() * 0.72)
+                        + TAB_ACTION_GAP * 2.0
+                        + if has_clipboard {
+                            14.0 + TAB_ACTION_GAP
+                        } else {
+                            0.0
+                        }
+                        + 2.0;
+                    needed.min(strip.width() * 0.72)
                 } else {
                     0.0
                 };
                 let actions_rect = egui::Rect::from_min_max(
                     pos2(strip.right() - actions_width, strip.top()),
-                    strip.max,
+                    pos2(strip.right(), strip.top() + tab_height),
                 );
                 let tabs_rect = egui::Rect::from_min_max(
                     strip.min,
@@ -432,11 +453,32 @@ impl TabsApp {
                     Stroke::new(1.0, palette.border),
                 );
 
-                // Tabs shrink like the tabs of a browser before the strip has to scroll.
+                // Tabs shrink like the tabs of a browser, but never below the width of
+                // their complete title. Only then does the strip start to scroll.
+                let title_width = self
+                    .tabs
+                    .iter()
+                    .map(|tab| {
+                        ui.painter()
+                            .layout_no_wrap(
+                                tab.tab_info().name,
+                                FontId::proportional(TAB_TITLE_SIZE),
+                                Color32::PLACEHOLDER,
+                            )
+                            .rect
+                            .width()
+                    })
+                    .fold(0.0_f32, f32::max);
+                let min_tab_width = (title_width + TAB_CHROME_WIDTH + 2.0)
+                    .ceil()
+                    .max(TAB_MIN_WIDTH);
                 let tab_width = if self.tabs.is_empty() {
                     TAB_WIDTH
                 } else {
-                    (tabs_rect.width() / self.tabs.len() as f32).clamp(TAB_MIN_WIDTH, TAB_WIDTH)
+                    let count = self.tabs.len() as f32;
+                    let fit =
+                        ((tabs_rect.width() - TAB_GAP * (count - 1.0)).max(0.0) / count).floor();
+                    fit.min(TAB_WIDTH.max(min_tab_width)).max(min_tab_width)
                 };
                 let content_width = self.tabs.len() as f32 * (tab_width + TAB_GAP) - TAB_GAP;
                 let max_scroll = (content_width - tabs_rect.width()).max(0.0);
@@ -452,14 +494,9 @@ impl TabsApp {
                 }
                 self.tab_scroll = self.tab_scroll.clamp(0.0, max_scroll);
 
-                let hovered = ui
-                    .interact(
-                        tabs_rect,
-                        ui.make_persistent_id("session_tabs_scroll"),
-                        Sense::hover(),
-                    )
-                    .hovered();
-                if hovered {
+                // `rect_contains_pointer` ignores the tab widgets painted above the strip:
+                // a wheel or a swipe still scrolls the strip when the pointer is over a tab.
+                if ui.rect_contains_pointer(tabs_rect) {
                     let delta = ui.input(|input| input.smooth_scroll_delta);
                     let delta = if delta.x.abs() >= delta.y.abs() {
                         delta.x
@@ -469,6 +506,53 @@ impl TabsApp {
                     if delta != 0.0 {
                         self.tab_scroll = (self.tab_scroll - delta).clamp(0.0, max_scroll);
                     }
+                }
+
+                if max_scroll > 0.0 && tabs_rect.width() > 0.0 {
+                    let track = egui::Rect::from_min_max(
+                        pos2(tabs_rect.left(), tabs_rect.bottom() - TAB_SCROLLBAR_HEIGHT),
+                        tabs_rect.max,
+                    );
+                    let thumb_width = (tabs_rect.width() * tabs_rect.width() / content_width)
+                        .clamp(24.0, tabs_rect.width());
+                    let travel = tabs_rect.width() - thumb_width;
+                    let thumb_at = |scroll: f32| {
+                        let left = tabs_rect.left()
+                            + if max_scroll > 0.0 {
+                                scroll / max_scroll * travel
+                            } else {
+                                0.0
+                            };
+                        egui::Rect::from_min_size(
+                            pos2(left, track.top()),
+                            vec2(thumb_width, TAB_SCROLLBAR_HEIGHT),
+                        )
+                    };
+                    let thumb = thumb_at(self.tab_scroll);
+                    let response = ui.interact(
+                        track,
+                        ui.make_persistent_id("session_tabs_scrollbar"),
+                        Sense::click_and_drag(),
+                    );
+                    if response.dragged() && travel > 0.0 {
+                        self.tab_scroll = (self.tab_scroll
+                            + response.drag_delta().x * (max_scroll / travel))
+                            .clamp(0.0, max_scroll);
+                    }
+                    if response.clicked()
+                        && let Some(pointer) = response.interact_pointer_pos()
+                        && !thumb.contains(pointer)
+                        && travel > 0.0
+                    {
+                        self.tab_scroll = ((pointer.x - tabs_rect.left() - thumb_width / 2.0)
+                            / travel)
+                            .clamp(0.0, 1.0)
+                            * max_scroll;
+                    }
+                    let thumb = thumb_at(self.tab_scroll);
+                    let painter = ui.painter();
+                    painter.rect_filled(track, CornerRadius::same(2), palette.border);
+                    painter.rect_filled(thumb, CornerRadius::same(2), palette.text_weak);
                 }
 
                 ui.scope_builder(egui::UiBuilder::new().max_rect(tabs_rect), |ui| {
@@ -481,14 +565,14 @@ impl TabsApp {
                         }
                         let rect = egui::Rect::from_min_size(
                             pos2(left, tabs_rect.top()),
-                            vec2(tab_width, strip_height),
+                            vec2(tab_width, tab_height),
                         );
                         let (clicked, closed) = ui
                             .scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| {
                                 // A tab at the edge of the strip is cut there, not drawn
                                 // over the buttons.
                                 ui.set_clip_rect(tabs_rect.intersect(ui.clip_rect()));
-                                self.draw_tab(ui, index, tab_width, strip_height)
+                                self.draw_tab(ui, index, tab_width, tab_height)
                             })
                             .inner;
                         if clicked {
@@ -505,24 +589,22 @@ impl TabsApp {
                         .max_rect(actions_rect)
                         .layout(Layout::right_to_left(Align::Center)),
                     |ui| {
+                        ui.spacing_mut().button_padding = vec2(TAB_ACTION_PAD_X, TAB_ACTION_PAD_Y);
+                        ui.spacing_mut().interact_size.y = TAB_ACTION_HEIGHT;
+                        ui.spacing_mut().item_spacing.x = TAB_ACTION_GAP;
                         let active = &self.tabs[self.active];
                         if !active.has_session() {
                             return;
                         }
-                        if ui
-                            .add(theme::secondary_button(&palette, t.disconnect))
-                            .clicked()
-                        {
+                        if ui.add(strip_button(&palette, t.disconnect)).clicked() {
                             actions.disconnect = true;
                         }
-                        if ui
-                            .add(theme::secondary_button(&palette, t.ctrl_alt_del))
-                            .clicked()
-                        {
+                        if ui.add(strip_button(&palette, t.ctrl_alt_del)).clicked() {
                             actions.send_cad = true;
                         }
                         if ui
-                            .add(theme::secondary_button(&palette, keyboard_label))
+                            .add(strip_button(&palette, keyboard_label))
+                            .on_hover_text(t.keyboard_hint)
                             .clicked()
                         {
                             actions.toggle_keyboard = true;
@@ -590,24 +672,30 @@ impl TabsApp {
             ui.painter().rect_filled(underline, 1.0, palette.accent);
         }
         let mut closed = false;
-        // The title and the address get the room the close button leaves; the button itself
-        // sits at the right end of the tab, whatever the width of the tab is.
-        let close_rect = egui::Rect::from_center_size(
-            pos2(rect.right() - 15.0, rect.center().y),
-            vec2(18.0, 18.0),
+        // The close button sits in the upper right corner, level with the title line.
+        let close_rect = egui::Rect::from_min_size(
+            pos2(
+                rect.right() - TAB_CLOSE_RIGHT - TAB_CLOSE,
+                rect.top() + TAB_CLOSE_TOP,
+            ),
+            vec2(TAB_CLOSE, TAB_CLOSE),
         );
         let text_rect = egui::Rect::from_min_max(
-            pos2(rect.left() + 10.0, rect.top() + 4.0),
-            pos2(close_rect.left() - 6.0, rect.bottom() - 4.0),
+            pos2(rect.left() + TAB_TEXT_LEFT, rect.top() + 2.0),
+            pos2(close_rect.left() - TAB_CLOSE_GAP, rect.bottom() - 2.0),
         );
         ui.scope_builder(egui::UiBuilder::new().max_rect(close_rect), |ui| {
+            // The global button metrics are for much larger controls than this cross.
+            ui.spacing_mut().button_padding = vec2(0.0, 0.0);
+            ui.spacing_mut().interact_size = close_rect.size();
             let close_color = if active || response.hovered() {
                 palette.text
             } else {
                 palette.text_weak
             };
-            let button =
-                egui::Button::new(RichText::new("×").size(15.0).color(close_color)).frame(false);
+            let button = egui::Button::new(RichText::new("×").size(14.0).color(close_color))
+                .frame(false)
+                .min_size(close_rect.size());
             if ui
                 .add_sized(close_rect.size(), button)
                 .on_hover_text(t.close)
@@ -616,42 +704,28 @@ impl TabsApp {
                 closed = true;
             }
         });
-        ui.scope_builder(egui::UiBuilder::new().max_rect(text_rect), |ui| {
-            ui.horizontal(|ui| {
-                let (dot, _) = ui.allocate_exact_size(vec2(8.0, 8.0), Sense::hover());
-                ui.painter().circle_filled(dot.center(), 4.0, info.dot);
-                ui.add_space(4.0);
-                ui.vertical(|ui| {
-                    // The two lines of a tab are one block; the default gap would push
-                    // the address under the edge of the strip.
-                    ui.spacing_mut().item_spacing.y = 1.0;
-                    ui.add(
-                        Label::new(
-                            RichText::new(&info.name)
-                                .size(12.5)
-                                .strong()
-                                .color(palette.text),
-                        )
-                        .truncate()
-                        .selectable(false),
-                    );
-                    // A narrow tab leaves the address to the tooltip: one line of the name
-                    // says more than two lines cut in half.
-                    if width >= 156.0 {
-                        let subtitle = if info.waiting_for_password {
-                            t.password.to_owned()
-                        } else {
-                            info.host.clone()
-                        };
-                        ui.add(
-                            Label::new(RichText::new(subtitle).size(10.0).color(palette.text_weak))
-                                .truncate()
-                                .selectable(false),
-                        );
-                    }
-                });
-            });
-        });
+        ui.scope_builder(
+            egui::UiBuilder::new()
+                .max_rect(text_rect)
+                .layout(Layout::left_to_right(Align::Center)),
+            |ui| {
+                ui.spacing_mut().item_spacing.x = 0.0;
+                let (dot, _) = ui.allocate_exact_size(vec2(TAB_DOT, TAB_DOT), Sense::hover());
+                ui.painter()
+                    .circle_filled(dot.center(), TAB_DOT / 2.0, info.dot);
+                ui.add_space(TAB_DOT_GAP);
+                ui.add(
+                    Label::new(
+                        RichText::new(&info.name)
+                            .size(TAB_TITLE_SIZE)
+                            .strong()
+                            .color(palette.text),
+                    )
+                    .truncate()
+                    .selectable(false),
+                );
+            },
+        );
         let response = response.on_hover_text(info.tooltip);
         (response.clicked() && !closed, closed)
     }
@@ -662,6 +736,19 @@ impl TabsApp {
             tab.set_focused(index == self.active && focused);
         }
     }
+}
+
+/// A button of the tab strip: smaller text, tighter padding and softer corners than the
+/// spacious buttons of forms and dialogs.
+fn strip_button(palette: &Palette, text: impl Into<String>) -> egui::Button<'static> {
+    egui::Button::new(
+        RichText::new(text.into())
+            .size(TAB_ACTION_TEXT_SIZE)
+            .color(palette.text),
+    )
+    .fill(palette.surface)
+    .stroke(Stroke::new(1.0, palette.border))
+    .corner_radius(CornerRadius::same(6))
 }
 
 #[derive(Clone, Copy, Default)]
@@ -723,7 +810,9 @@ impl eframe::App for TabsApp {
         if self.tabs.is_empty() {
             return;
         }
-        let inner = egui::CentralPanel::default().show(ui, |ui| self.tabs[self.active].view_ui(ui));
+        let inner = egui::CentralPanel::default()
+            .frame(egui::Frame::new().fill(self.palette.bg))
+            .show(ui, |ui| self.tabs[self.active].view_ui(ui));
         let outcome = inner.inner;
         if let Some(note) = self.tabs[self.active].note() {
             note_badge(ui, inner.response.rect, note, &self.palette);
@@ -794,8 +883,14 @@ mod tests {
     use crate::i18n::Lang;
     use crate::rdptest;
     use crate::store::Settings;
-    use crate::uitest::{click, frame, is_click_target, pictures, texts, widget_rects};
-    use egui::{Context, Rect, Vec2};
+    use crate::uitest::{
+        click, fill_at, frame, frame_raw, is_click_target, pictures, text_rect, texts,
+        wait_for_tooltip, widget_rects,
+    };
+    use egui::{
+        Context, Event, Modifiers, MouseWheelSource, MouseWheelUnit, RawInput, Rect, Shape,
+        TouchPhase, Vec2, pos2, vec2,
+    };
 
     const WINDOW: Vec2 = Vec2::new(1024.0, 768.0);
 
@@ -861,6 +956,73 @@ mod tests {
         }
     }
 
+    /// The title as painted inside the tab strip (the same name may also be in a password form).
+    fn strip_title(painted: &[(String, Rect)], text: &str) -> Option<Rect> {
+        painted
+            .iter()
+            .find(|(label, rect)| label == text && rect.bottom() <= TAB_STRIP_HEIGHT)
+            .map(|(_, rect)| *rect)
+    }
+
+    /// The clickable rectangle of the whole tab whose title is painted in the strip.
+    fn tab_rect_for(ctx: &Context, painted: &[(String, Rect)], name: &str) -> Option<Rect> {
+        let title = strip_title(painted, name)?;
+        widget_rects(ctx, |widget| {
+            is_click_target(widget)
+                && widget.rect.width() > 40.0
+                && widget.rect.contains(title.center())
+        })
+        .into_iter()
+        .min_by(|left, right| {
+            (left.width() * left.height()).total_cmp(&(right.width() * right.height()))
+        })
+    }
+
+    /// Texts whose label had to be cut with an ellipsis to fit.
+    fn elided_texts(shapes: &[Shape]) -> Vec<String> {
+        fn walk(shape: &Shape, found: &mut Vec<String>) {
+            match shape {
+                Shape::Text(text) if text.galley.elided => {
+                    found.push(text.galley.job.text.clone());
+                }
+                Shape::Vec(shapes) => shapes.iter().for_each(|shape| walk(shape, found)),
+                _ => {}
+            }
+        }
+        let mut found = Vec::new();
+        shapes.iter().for_each(|shape| walk(shape, &mut found));
+        found
+    }
+
+    /// One timed frame, so egui's wheel smoothing and touchpad inertia advance.
+    fn timed_frame(
+        ctx: &Context,
+        app: &mut TabsApp,
+        time: &mut f64,
+        events: Vec<Event>,
+    ) -> Vec<Shape> {
+        *time += 0.02;
+        frame_raw(
+            ctx,
+            app,
+            RawInput {
+                screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), WINDOW)),
+                time: Some(*time),
+                events,
+                ..Default::default()
+            },
+        )
+    }
+
+    fn tab_without_password(index: usize) -> Connection {
+        Connection {
+            id: format!("tab-{index}"),
+            name: format!("Office {index}"),
+            host: "10.0.0.1".to_owned(),
+            ..Connection::default()
+        }
+    }
+
     #[test]
     fn two_connections_are_tabs_of_one_window() {
         let first = rdptest::start_test_server();
@@ -913,13 +1075,25 @@ mod tests {
         settle(&ctx, &mut app);
 
         // The close button of the first tab, the leftmost of the two crosses.
-        let mut crosses: Vec<Rect> = texts(&frame(&ctx, &mut app, WINDOW, Vec::new()))
-            .into_iter()
+        let painted = texts(&frame(&ctx, &mut app, WINDOW, Vec::new()));
+        let mut crosses: Vec<Rect> = painted
+            .iter()
             .filter(|(text, _)| text == "×")
-            .map(|(_, rect)| rect)
+            .map(|(_, rect)| *rect)
             .collect();
         crosses.sort_by(|left, right| left.left().total_cmp(&right.left()));
         assert_eq!(crosses.len(), 2, "{crosses:?}");
+        let title = strip_title(&painted, "First").expect("the title of the first tab");
+        let first_tab = tab_rect_for(&ctx, &painted, "First").expect("the first tab");
+        let close_targets: Vec<Rect> = widget_rects(&ctx, |widget| {
+            is_click_target(widget) && widget.rect.width() <= 20.0
+        });
+        assert!(
+            crosses[0].center().y < first_tab.center().y
+                && crosses[0].top() < title.top()
+                && crosses[0].center().x > first_tab.center().x,
+            "the close cross is in the upper right corner: {crosses:?}, {first_tab:?}, {title:?}, {close_targets:?}"
+        );
         click(&ctx, &mut app, WINDOW, crosses[0].center());
 
         assert_eq!(app.tabs.len(), 1, "only the first tab went");
@@ -1021,35 +1195,185 @@ mod tests {
     }
 
     #[test]
+    fn the_keyboard_switch_explains_both_modes_on_hover() {
+        let server = rdptest::start_test_server();
+        let (ctx, mut app, _dir, connections) = window_of_tabs(&[server], &["Office"], None);
+        app.add_tab(connections[0].clone());
+        settle(&ctx, &mut app);
+        let t = Lang::En.t();
+        let painted = texts(&frame(&ctx, &mut app, WINDOW, Vec::new()));
+        let button = text_rect(&painted, t.keyboard_session).expect("the keyboard switch");
+        assert!(
+            wait_for_tooltip(&ctx, &mut app, WINDOW, button.center(), t.keyboard_hint),
+            "the switch must explain both modes: {:?}",
+            texts(&frame(&ctx, &mut app, WINDOW, Vec::new()))
+        );
+    }
+
+    #[test]
+    fn the_desktop_fills_the_window_below_the_compact_strip() {
+        let server = rdptest::start_test_server();
+        let (ctx, mut app, _dir, connections) = window_of_tabs(&[server], &["Full"], None);
+        app.add_tab(connections[0].clone());
+        settle(&ctx, &mut app);
+
+        let expected = Rect::from_min_max(pos2(0.0, TAB_STRIP_HEIGHT), pos2(WINDOW.x, WINDOW.y));
+        let deadline = Instant::now() + Duration::from_secs(20);
+        let shown = loop {
+            let shapes = frame(&ctx, &mut app, WINDOW, Vec::new());
+            if let Some((rect, _)) = pictures(&shapes).into_iter().next()
+                && (rect.min - expected.min).length() < 0.5
+                && (rect.max - expected.max).length() < 0.5
+            {
+                break rect;
+            }
+            assert!(Instant::now() < deadline, "the desktop kept margins");
+            std::thread::sleep(Duration::from_millis(20));
+        };
+        assert_eq!(shown, expected);
+    }
+
+    #[test]
     fn the_strip_scrolls_to_the_tab_that_opens() {
         let (ctx, mut app, _dir, _connections) = window_of_tabs(&[], &[], None);
-        // Six connections without passwords: their tabs ask for one, and no session is
+        // Fourteen connections without passwords: their tabs ask for one, and no session is
         // started, so the test only has the strip to look at.
-        for index in 0..6 {
-            app.add_tab(Connection {
-                id: format!("tab-{index}"),
-                name: format!("Tab {index}"),
-                host: "10.0.0.1".to_owned(),
-                ..Connection::default()
-            });
+        for index in 0..14 {
+            app.add_tab(tab_without_password(index));
         }
         let painted = texts(&frame(&ctx, &mut app, WINDOW, Vec::new()));
-        assert_eq!(app.active, 5);
+        assert_eq!(app.active, 13);
         assert!(app.tab_scroll > 0.0, "the strip scrolled to the new tab");
         assert!(
-            painted.iter().any(|(text, _)| text == "Tab 5"),
+            painted.iter().any(|(text, _)| text == "Office 13"),
             "the tab that opened is in view"
         );
         // The tab that opened is fully inside the window, not under the buttons.
         let opened = painted
             .iter()
-            .find(|(text, _)| text == "Tab 5")
+            .find(|(text, _)| text == "Office 13")
             .map(|(_, rect)| *rect)
             .expect("the tab that opened");
         assert!(
             opened.left() >= 0.0 && opened.right() <= WINDOW.x,
             "{opened:?}"
         );
+    }
+
+    #[test]
+    fn tabs_shrink_without_losing_their_titles_and_then_scroll() {
+        let (ctx, mut app, _dir, _connections) = window_of_tabs(&[], &[], None);
+        app.add_tab(tab_without_password(0));
+        let shapes = frame(&ctx, &mut app, WINDOW, Vec::new());
+        let painted = texts(&shapes);
+        let first = tab_rect_for(&ctx, &painted, "Office 0").expect("the first tab");
+        assert!(first.height() < 30.0, "the tab is compact: {first:?}");
+        assert_eq!(first.width(), TAB_WIDTH);
+
+        // Six tabs fit: each became narrower than a single tab, but its title stayed whole.
+        for index in 1..6 {
+            app.add_tab(tab_without_password(index));
+        }
+        let shapes = frame(&ctx, &mut app, WINDOW, Vec::new());
+        let painted = texts(&shapes);
+        assert!(
+            fill_at(
+                &shapes,
+                pos2(WINDOW.x - 20.0, WINDOW.y - 20.0),
+                app.palette.bg
+            ),
+            "the panel without margins keeps the theme background"
+        );
+        let tabs: Vec<Rect> = (0..6)
+            .map(|index| {
+                tab_rect_for(&ctx, &painted, &format!("Office {index}")).expect("a visible tab")
+            })
+            .collect();
+        assert_eq!(tabs.len(), 6, "{tabs:?}");
+        assert!(tabs[0].width() < TAB_WIDTH, "{tabs:?}");
+        assert!(
+            tabs.iter()
+                .all(|tab| (tab.width() - tabs[0].width()).abs() < 0.01),
+            "{tabs:?}"
+        );
+        assert!(
+            elided_texts(&shapes).is_empty(),
+            "{:?}",
+            elided_texts(&shapes)
+        );
+        let bar = pos2(
+            WINDOW.x / 2.0,
+            TAB_STRIP_HEIGHT - TAB_SCROLLBAR_HEIGHT / 2.0,
+        );
+        assert!(!fill_at(&shapes, bar, app.palette.text_weak));
+
+        // Fourteen do not fit even at the smallest complete-title width: the strip scrolls
+        // and shows its bar instead of abbreviating the names.
+        for index in 6..14 {
+            app.add_tab(tab_without_password(index));
+        }
+        let shapes = frame(&ctx, &mut app, WINDOW, Vec::new());
+        assert!(app.tab_scroll > 0.0);
+        assert!(
+            elided_texts(&shapes).is_empty(),
+            "no title is cut: {:?}",
+            elided_texts(&shapes)
+        );
+        assert!(fill_at(&shapes, bar, app.palette.text_weak));
+    }
+
+    #[test]
+    fn the_strip_scrolls_with_the_mouse_wheel_and_the_touchpad() {
+        let (ctx, mut app, _dir, _connections) = window_of_tabs(&[], &[], None);
+        for index in 0..14 {
+            app.add_tab(tab_without_password(index));
+        }
+        frame(&ctx, &mut app, WINDOW, Vec::new());
+        app.active = 0;
+        app.tab_scroll = 0.0;
+        app.reveal_active = true;
+        frame(&ctx, &mut app, WINDOW, Vec::new());
+        assert_eq!(app.tab_scroll, 0.0);
+        let on_strip = pos2(WINDOW.x / 2.0, TAB_STRIP_HEIGHT / 2.0);
+        frame(&ctx, &mut app, WINDOW, vec![Event::PointerMoved(on_strip)]);
+        let mut time = 10.0;
+
+        // A mouse wheel line moves the tabs even while the pointer is over a tab itself.
+        timed_frame(
+            &ctx,
+            &mut app,
+            &mut time,
+            vec![Event::MouseWheel {
+                unit: MouseWheelUnit::Line,
+                delta: vec2(0.0, -1.0),
+                phase: TouchPhase::Move,
+                source: MouseWheelSource::Wheel,
+                modifiers: Modifiers::default(),
+            }],
+        );
+        for _ in 0..30 {
+            timed_frame(&ctx, &mut app, &mut time, Vec::new());
+        }
+        assert!(app.tab_scroll > 0.0, "the wheel scrolled the strip");
+
+        // A touchpad reports points; a vertical swipe over the strip does the same.
+        app.active = 0;
+        app.tab_scroll = 0.0;
+        app.reveal_active = false;
+        timed_frame(&ctx, &mut app, &mut time, Vec::new());
+        timed_frame(
+            &ctx,
+            &mut app,
+            &mut time,
+            vec![Event::MouseWheel {
+                unit: MouseWheelUnit::Point,
+                delta: vec2(0.0, -48.0),
+                phase: TouchPhase::Move,
+                source: MouseWheelSource::Trackpad,
+                modifiers: Modifiers::default(),
+            }],
+        );
+        assert!(app.tab_scroll > 0.0, "the touchpad scrolled the strip");
     }
 
     #[test]
@@ -1062,20 +1386,49 @@ mod tests {
         app.add_tab(connections[1].clone());
         settle(&ctx, &mut app);
         let narrow = Vec2::new(640.0, 480.0);
-        for _ in 0..3 {
-            frame(&ctx, &mut app, narrow, Vec::new());
-        }
-
-        // The tabs are the tall click targets of the strip; the buttons of the session are
-        // shorter but wider than their close buttons.
-        let tabs: Vec<Rect> = widget_rects(&ctx, |widget| {
-            is_click_target(widget) && widget.rect.height() > 40.0
-        });
-        let buttons: Vec<Rect> = widget_rects(&ctx, |widget| {
-            is_click_target(widget) && widget.rect.height() <= 40.0 && widget.rect.width() > 40.0
-        });
+        let _ = frame(&ctx, &mut app, narrow, Vec::new());
+        let painted = texts(&frame(&ctx, &mut app, narrow, Vec::new()));
+        let tabs: Vec<Rect> = ["First", "Second"]
+            .iter()
+            .map(|name| tab_rect_for(&ctx, &painted, name).expect("a tab"))
+            .collect();
+        let t = Lang::En.t();
+        let labels = [t.disconnect, t.ctrl_alt_del, t.keyboard_session];
+        let buttons: Vec<Rect> = labels
+            .iter()
+            .map(|label| {
+                let text = text_rect(&painted, label).expect("the button label");
+                widget_rects(&ctx, |widget| {
+                    is_click_target(widget) && widget.rect.contains(text.center())
+                })
+                .into_iter()
+                .min_by(|left, right| {
+                    (left.width() * left.height()).total_cmp(&(right.width() * right.height()))
+                })
+                .expect("the button")
+            })
+            .collect();
         assert_eq!(tabs.len(), 2, "{tabs:?}");
         assert_eq!(buttons.len(), 3, "{buttons:?}");
+        assert!(
+            buttons.iter().all(|rect| rect.bottom() <= TAB_STRIP_HEIGHT),
+            "the compact buttons stay inside the strip: {buttons:?}"
+        );
+        for (label, button) in labels.iter().zip(&buttons) {
+            let text = text_rect(&painted, label).expect("the button label");
+            assert!(
+                button.height() <= 28.0,
+                "the button {label:?} keeps the compact height: {button:?}"
+            );
+            assert!(
+                button.width() - text.width() <= 22.0,
+                "the button {label:?} keeps tight horizontal padding: {button:?}, {text:?}"
+            );
+            assert!(
+                button.contains_rect(text),
+                "the button {label:?} contains its whole label: {button:?}, {text:?}"
+            );
+        }
         let tabs_right = tabs.iter().map(|rect| rect.right()).fold(0.0, f32::max);
         let buttons_left = buttons
             .iter()
@@ -1085,6 +1438,54 @@ mod tests {
             tabs_right <= buttons_left,
             "the buttons start at {buttons_left}, the tabs end at {tabs_right}"
         );
+    }
+
+    #[test]
+    fn the_action_buttons_are_compact_in_every_language() {
+        let server = rdptest::start_test_server();
+        let (ctx, mut app, _dir, connections) = window_of_tabs(&[server], &["Only"], None);
+        app.add_tab(connections[0].clone());
+        settle(&ctx, &mut app);
+        let narrow = Vec2::new(640.0, 480.0);
+        let _ = frame(&ctx, &mut app, narrow, Vec::new());
+
+        for lang in [Lang::En, Lang::Ru, Lang::Es, Lang::Fr, Lang::Zh, Lang::Ar] {
+            app.t = lang.t();
+            let painted = texts(&frame(&ctx, &mut app, narrow, Vec::new()));
+            let t = lang.t();
+            let labels = [t.disconnect, t.ctrl_alt_del, t.keyboard_session];
+            let tab = tab_rect_for(&ctx, &painted, "Only").expect("the tab");
+            let mut buttons = Vec::new();
+            for label in labels {
+                let text = text_rect(&painted, label).expect("the button label");
+                let button = widget_rects(&ctx, |widget| {
+                    is_click_target(widget) && widget.rect.contains(text.center())
+                })
+                .into_iter()
+                .min_by(|left, right| {
+                    (left.width() * left.height()).total_cmp(&(right.width() * right.height()))
+                })
+                .expect("the button");
+                assert!(button.height() <= 28.0, "{lang:?}: {label}: {button:?}");
+                assert!(
+                    button.width() - text.width() <= 22.0,
+                    "{lang:?}: {label}: {button:?}, {text:?}"
+                );
+                assert!(
+                    button.contains_rect(text)
+                        && button.bottom() <= TAB_STRIP_HEIGHT
+                        && button.left() >= tab.right(),
+                    "{lang:?}: {label}: {button:?}, {tab:?}"
+                );
+                buttons.push(button);
+            }
+            for pair in buttons.windows(2) {
+                assert!(
+                    pair[0].right() <= pair[1].left() || pair[1].right() <= pair[0].left(),
+                    "{lang:?}: buttons overlap: {pair:?}"
+                );
+            }
+        }
     }
 
     #[test]

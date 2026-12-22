@@ -537,6 +537,7 @@ impl SessionApp {
                                 };
                                 if ui
                                     .add(theme::secondary_button(&palette, keyboard_label))
+                                    .on_hover_text(t.keyboard_hint)
                                     .clicked()
                                 {
                                     actions.toggle_keyboard = true;
@@ -552,6 +553,7 @@ impl SessionApp {
     fn render_active(&mut self, ui: &mut Ui) -> ViewOutcome {
         let actions = self.render_toolbar(ui);
         let mut outcome = egui::CentralPanel::default()
+            .frame(egui::Frame::new().fill(self.palette.bg))
             .show(ui, |ui| self.view_ui(ui))
             .inner;
         if actions.disconnect {
@@ -798,11 +800,9 @@ impl SessionApp {
         }
         TabInfo {
             name,
-            host,
             dot: self.dot_color(),
             tooltip,
             clipboard,
-            waiting_for_password: matches!(self.phase, Phase::Password),
         }
     }
 
@@ -946,11 +946,9 @@ pub(crate) struct ViewOutcome {
 #[derive(Clone, Debug)]
 pub(crate) struct TabInfo {
     pub name: String,
-    pub host: String,
     pub dot: Color32,
     pub tooltip: String,
     pub clipboard: Option<String>,
-    pub waiting_for_password: bool,
 }
 
 /// The dot of the state of a session: green while it is connected, yellow while it is
@@ -1041,7 +1039,7 @@ mod tests {
     use super::*;
     use crate::i18n::{Lang, LanguagePreference};
     use crate::rdptest::{self, shows_the_square};
-    use crate::uitest::{click, frame, frame_raw, pictures, text_rect, texts};
+    use crate::uitest::{click, frame, frame_raw, pictures, text_rect, texts, wait_for_tooltip};
     use eframe::App as _;
     use egui::{Event, Modifiers, Pos2, RawInput, Rect, Vec2, pos2, vec2};
     use std::path::Path;
@@ -1201,19 +1199,19 @@ mod tests {
         let server = rdptest::start_test_server();
         let (ctx, mut app, _dir) = session_window(&server, LanguagePreference::System);
 
-        // One remote pixel per pixel of the canvas, which is the window without the
-        // toolbar and the margin around it; the picture is whole after every change.
+        // One remote pixel per pixel of the canvas, which is the whole window below its
+        // toolbar; the picture is whole after every change.
         assert_eq!(
             settled(&ctx, &mut app, vec2(1024.0, 768.0)),
-            Some((1008, 700))
+            Some((1024, 716))
         );
         assert_eq!(
             settled(&ctx, &mut app, vec2(1280.0, 900.0)),
-            Some((1264, 832))
+            Some((1280, 848))
         );
         assert_eq!(
             settled(&ctx, &mut app, vec2(900.0, 700.0)),
-            Some((884, 632))
+            Some((900, 648))
         );
 
         // All of it in one session.
@@ -1222,7 +1220,7 @@ mod tests {
         assert!(server.graphics_negotiated());
         assert!(session.connected);
         assert!(!session.resize_fallback, "{}", session.status);
-        assert_eq!(server.requested_sizes().last(), Some(&(884, 632)));
+        assert_eq!(server.requested_sizes().last(), Some(&(900, 648)));
     }
 
     /// A session that is merely being read asks for no frame of its own: the next frame
@@ -1268,7 +1266,7 @@ mod tests {
         let server = rdptest::start_pipeline_reset_server();
         let (ctx, mut app, _dir) = session_window(&server, LanguagePreference::System);
         let window = vec2(1024.0, 768.0);
-        assert_eq!(settled(&ctx, &mut app, window), Some((1008, 700)));
+        assert_eq!(settled(&ctx, &mut app, window), Some((1024, 716)));
 
         // Three and a half seconds of frames at the same size.
         let until = Instant::now() + Duration::from_millis(3500);
@@ -1282,9 +1280,9 @@ mod tests {
 
         assert_eq!(
             settled(&ctx, &mut app, vec2(1280.0, 900.0)),
-            Some((1264, 832))
+            Some((1280, 848))
         );
-        assert_eq!(server.requested_sizes(), vec![(1008, 700), (1264, 832)]);
+        assert_eq!(server.requested_sizes(), vec![(1024, 716), (1280, 848)]);
     }
 
     /// A server that cannot resize inside the session gets one reconnection at the new size
@@ -1294,7 +1292,7 @@ mod tests {
         let server = rdptest::start_test_server();
         let (ctx, mut app, _dir) = session_window(&server, LanguagePreference::Ru);
         let window = vec2(1024.0, 768.0);
-        assert_eq!(settled(&ctx, &mut app, window), Some((1008, 700)));
+        assert_eq!(settled(&ctx, &mut app, window), Some((1024, 716)));
         app.credentials_saved_until = None;
         let status_texts = |app: &mut SessionApp| {
             texts(&frame(&ctx, app, window, Vec::new()))
@@ -1648,6 +1646,21 @@ mod tests {
     }
 
     #[test]
+    fn the_keyboard_switch_shows_a_tooltip() {
+        let server = rdptest::start_test_server();
+        let (ctx, mut app, _dir) = session_window(&server, LanguagePreference::En);
+        let window = vec2(1024.0, 768.0);
+        settled(&ctx, &mut app, window);
+        let t = Lang::En.t();
+        let painted = texts(&frame(&ctx, &mut app, window, Vec::new()));
+        let button = text_rect(&painted, t.keyboard_session).expect("the keyboard switch");
+        assert!(
+            wait_for_tooltip(&ctx, &mut app, window, button.center(), t.keyboard_hint),
+            "the switch must explain both modes"
+        );
+    }
+
+    #[test]
     fn disconnect_takes_the_window_without_a_dialog() {
         let server = rdptest::start_test_server();
         let (ctx, mut app, _dir) = session_window(&server, LanguagePreference::En);
@@ -1711,7 +1724,7 @@ mod tests {
         let server = rdptest::start_test_server();
         let (ctx, mut app, dir, id) = saved_session_window(&server, DisplayMode::Dynamic, None);
         let window = vec2(1024.0, 768.0);
-        assert_eq!(settled(&ctx, &mut app, window), Some((1008, 700)));
+        assert_eq!(settled(&ctx, &mut app, window), Some((1024, 716)));
 
         app.on_exit(None);
 

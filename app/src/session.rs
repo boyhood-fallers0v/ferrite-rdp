@@ -5,9 +5,7 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result, ensure};
-use egui::{
-    Align2, Color32, FontId, Pos2, Rect, Sense, Stroke, StrokeKind, TextureOptions, pos2, vec2,
-};
+use egui::{Align2, Color32, FontId, Pos2, Rect, Sense, TextureOptions, pos2, vec2};
 use image::{ImageFormat, RgbImage};
 use ironrdp::client::config::{ClipboardType, ConfigBuilder, Destination};
 use ironrdp::client::output_channel::output_channel;
@@ -498,12 +496,6 @@ impl Session {
                     rect,
                     Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
                     Color32::WHITE,
-                );
-                painter.rect_stroke(
-                    rect,
-                    0.0,
-                    Stroke::new(1.0, Color32::from_gray(70)),
-                    StrokeKind::Inside,
                 );
                 image_rect = Some(rect);
             }

@@ -12,39 +12,6 @@ A cross-platform RDP client in Rust for macOS, Windows and Linux — a replaceme
 
 *Screenshots use demo data. Full-size images: [connections](docs/screenshots/connections.png), [compact list](docs/screenshots/connections-list.png), [live session](docs/screenshots/session.png), [settings](docs/screenshots/settings.png), [connection editor](docs/screenshots/connection-editor.png).*
 
-## What's new in 0.3
-
-- **Connections open in a new window or in a tab.** Choose in "Settings → Sessions". In tab mode all sessions live in one window, and the session's top bar becomes a browser-style tab strip: a state dot, the name and address, and a close cross on each tab. Switching tabs does not reconnect sessions — background sessions keep running.
-- **The connections window remembers itself.** The next launch opens it at the same size, in the same place and on the same monitor. Maximized and full-screen states are restored too, while the previous normal size is kept for returning. The state lives in `window.json` in the data folder and is written when the window stops moving and on exit. If the monitor where the window was is gone, the window returns to the primary monitor.
-- **Connection order by drag and drop.** A tile in the grid or a row in the compact list can be dragged to another place: the card is highlighted and a line shows where it will land. The order is saved in `connections.json` and survives a restart. Dragging is disabled while searching — the list shows only some cards.
-- **.rdp import and export.** Settings has two fields: the folder with files to import and the folder to export to. The files are standard: Windows App, mstsc and FreeRDP open them, Remmina imports them. Passwords are not exported: the format does not contain them. The settings block is now compact and no longer stretches across the whole window.
-- **No more "Connected" and "Clipboard" words.** State is shown by a colored dot and the clipboard by a small icon; details (including the clipboard contents) are in the hover tooltip. Notes such as "Copied — paste in the session" remain: in a separate session window they sit in the panel, in tab mode they float over the desktop.
-- **The password is saved with the connection.** After entering it and signing in successfully, it is not requested again.
-- **Double-click connects automatically** when the username and password are already saved in the card.
-- If there is no password, the connection window opens with username and password fields; after a successful sign-in the details are saved to the card.
-- **Editing a card opens a separate window** with "Save" and "Cancel" buttons.
-- The password field **switches the keyboard layout to English automatically** (macOS) and restores the previous one when focus is lost.
-- **A card-size slider** replaces the three buttons: from large tiles down to a compact list. The "Connections: N" counter is in the window header, the slider is in a narrow strip at the bottom, without a label.
-- **The connections window is another quarter narrower** (396 pt, was 528): it opens two of the largest cards wide and cannot be made narrower.
-- **Every card can have its own color**: right-click → "Card color" or the row in the editor. The color in settings is now the default for cards without their own.
-- **A connection note is shown on the card**: one line under the address. Long notes are truncated with "…" and shown in full on hover.
-- **Previews in the compact list too**: a small image of the last screen to the left of the connection name.
-- **Copying inside a session uses this system's keys.** On Mac — Cmd+C, Cmd+X, Cmd+V (with "macOS: Command works as Ctrl" enabled), on Windows and Linux — with Ctrl. Previously the application window intercepted those combinations and they never reached the session; that is also why file copying did not work.
-- **The "Keyboard: Mac" button does not reset**: the choice holds when you click the session desktop and after reconnecting.
-- **Cursor shapes from the session**: hand, text pointer, resize arrows and other cursors the remote computer shows are drawn over the picture — also after the window is resized.
-- **"Disconnect" closes the window immediately**, with no intermediate window. When the session ends on the Windows side (sign-out or shutdown), the window closes by itself. If the connection drops with an error, the window stays and shows the reason.
-- **The session window size is remembered** for each connection and restored on the next open.
-- **The green button on Mac** moves the session window and the editor window to a separate desktop, like other applications.
-- **The Dock icon is the Ferrite RDP icon.** A running application used to show the graphics library's logo.
-- **Drop a file on the session window**: a file or folder from Finder or Explorer can be dragged onto the session window — it is copied to the clipboard, and you then paste it into a folder inside the session.
-- **The window works again after the Dock.** On macOS, closing the connections window minimizes it to the Dock; after coming back the window accepts clicks again. Previously egui's "minimized" flag was not cleared on return, the application only ran logic, and for example settings did not close.
-- **The settings window shares the common header**: title on the left, "Close" on the top right — the same as "Save" and "Cancel" in the connection editor. The settings body scrolls under the header; there is no bottom button any more.
-- **Dynamic resolution in a session**: resizing the window changes the remote screen resolution without reconnecting, like Windows App. To do that the project carries a patched copy of one part of IronRDP (see "Architecture").
-- **The dark theme is lighter**; its brightness and the accent color are adjustable in "Settings → Appearance".
-- **Interface languages**: Russian, English, Spanish, French, Chinese, Arabic; **English by default**.
-- The right-hand preview panel is gone: the workspace is occupied only by connections.
-- Windows do not jump off a second monitor placed above or to the left of the primary one.
-
 ## Features
 
 - RDP over TCP/TLS and NLA/CredSSP via IronRDP.
@@ -67,11 +34,22 @@ A cross-platform RDP client in Rust for macOS, Windows and Linux — a replaceme
 
 Prebuilt archives are on the [Releases](https://github.com/boyhood-fallers0v/ferrite-rdp/releases/latest) page.
 
-- **macOS (Apple Silicon)** — `ferrite-rdp-0.3.0-macos-arm64.zip`, with an ad-hoc signed `Ferrite RDP.app` and the docs. Unzip it, move the app to Applications and open it.
-- **Windows (x86-64)** — `ferrite-rdp-0.3.0-windows-x86_64.zip`. Unzip it and run `ferrite-rdp.exe`.
-- **Linux (x86-64)** — `ferrite-rdp-0.3.0-linux-x86_64.tar.gz`. Extract it, then run `./ferrite-rdp` (needs a Wayland or X11 desktop with OpenGL).
+- **macOS (Apple Silicon)** — `ferrite-rdp-0.3.1-macos-arm64.zip`, with an ad-hoc signed `Ferrite RDP.app`. Unzip it, move the app to Applications and open it.
+- **Windows (x86-64)** — `ferrite-rdp-0.3.1-windows-x86_64.zip`. Unzip it and run `ferrite-rdp.exe`.
+- **Linux (x86-64)** — `ferrite-rdp-0.3.1-linux-x86_64.tar.gz`. Extract it, then run `./ferrite-rdp` (needs a Wayland or X11 desktop with OpenGL).
 
-The Windows and Linux binaries are not code-signed; the macOS app is ad-hoc signed. The archives are produced by the [build workflow](.github/workflows/build.yml); the source code to build them yourself is below.
+The Windows and Linux binaries are not code-signed; the macOS app is ad-hoc signed. All three archives are assembled from binaries produced by the [build workflow](.github/workflows/build.yml); the source code to build them yourself is below.
+
+## Updating
+
+1. Quit every Ferrite RDP window: the connection manager, the tab window and separate sessions.
+2. Download the new archive for your platform from [Releases](https://github.com/boyhood-fallers0v/ferrite-rdp/releases/latest) and replace the previous copy:
+   - **macOS:** unzip and replace `/Applications/Ferrite RDP.app`. Because the app is ad-hoc signed, on first launch use right-click → **Open** if macOS asks for confirmation.
+   - **Windows:** replace `ferrite-rdp.exe` in the folder where you unpacked the previous version.
+   - **Linux:** extract the new `.tar.gz` and replace the old `ferrite-rdp` binary.
+3. Start the new version. `connections.json`, `window.json`, previews and saved passwords stay in place and are reused without migration. Verify the download against `SHA256SUMS.txt` from the same release.
+
+Release notes and the list of changes are in [Releases](https://github.com/boyhood-fallers0v/ferrite-rdp/releases).
 
 ## Build
 
@@ -204,9 +182,10 @@ Ferrite RDP exchanges connections through standard `.rdp` files: Windows App, ms
 
 ## Window behavior
 
-- Tab mode: all connections open in one window, and the top bar is a tab strip. The dot left of the name is the state (green — connected, yellow — connecting or asking for a password, red — session ended), and the active tab has an accent underline. The cross closes only its own tab, "Disconnect" closes the shown one; the last tab closes the window. With many tabs the strip scrolls with the wheel above it and always brings the newly opened tab into view.
+- Tab mode: all connections open in one window, and the top bar is a compact one-line tab strip. The dot left of the name is the state (green — connected, yellow — connecting or asking for a password, red — session ended), and the active tab has an accent underline. The cross at the upper right closes only its own tab, "Disconnect" closes the shown one; the last tab closes the window. Tabs shrink as more open, but stop at the width of their complete title — no ellipsis. A horizontal bar then appears under the tabs; the strip scrolls with the wheel or touchpad over it, by dragging the bar, and always brings the newly opened tab into view.
+- The connected desktop fills the whole window below the strip or toolbar, with no gutter around it. Fixed-size connections keep their aspect ratio.
 - Switching tabs does not reconnect sessions: background ones keep receiving the picture and clipboard, but only the shown tab may announce new clipboard contents to this computer. The remote screen size follows the window of the shown tab; fixed connections are drawn as-is in the window.
-- The "Disconnect", "Ctrl+Alt+Del" and "Keyboard" buttons apply to the shown tab. A tab with no saved password has no session buttons — it shows a sign-in form, and "Cancel" closes the tab.
+- The "Disconnect", "Ctrl+Alt+Del" and "Keyboard" buttons apply to the shown tab and use the same compact scale as the strip: 26 pt high, 12 pt labels and 8×3 pt padding. A tab with no saved password has no session buttons — it shows a sign-in form, and "Cancel" closes the tab.
 - The "Connected" and "Clipboard" labels are replaced by a colored dot and a clipboard icon in both modes; the state and clipboard contents are in the hover tooltip. The window size is remembered per connection only in separate-window mode: the tab window is shared.
 - The connections window keeps its geometry between runs: content size, outer frame position in coordinates across all monitors, the maximized and full-screen state. While the window is maximized or full-screen, the last normal size is kept — the window returns to it when leaving that state. A minimized window does not overwrite the geometry. Saving happens 0.4 s after the last change and on exit. Moving the window does not make egui repaint the window: the new position is picked up on the next window frame, and on exit size, position and state are read directly from the window — moving to another monitor is saved even if you exit right after the move. If the saved position does not fall on any monitor (a monitor was disconnected, the layout changed), the window moves to the primary monitor. If the saved window is taller or wider than its monitor's work area, it starts shrunk to fit and stays on that monitor — otherwise macOS would move it to another screen.
 - When idle, application windows do not repaint on a timer: the manager learns that a child window ended through a system notification (kqueue on macOS), and the session and tab windows wake on channel, input, clipboard and control-file events. A session open in the background does not make the connections window draw frames.
@@ -214,7 +193,7 @@ Ferrite RDP exchanges connections through standard `.rdp` files: Windows App, ms
 - The manager's close button minimizes it to the Dock; the process and sessions keep running.
 - Quit: right-click the Dock → "Quit", the application menu, or "Settings → Quit application".
 - Closing a session window ends only that session and saves a preview. "Disconnect" does the same and closes the window immediately. When a session ends on the remote computer's side (sign-out from Windows, shutdown), the window closes by itself; if the connection dropped with an error, the window stays, shows the reason and offers to reconnect.
-- The "Keyboard" button in a session window chooses where this computer's keys go. "Session" — all keys go to the remote computer. "Mac" — the keys stay in this computer's application and none go to the session; the mouse still works in the session as usual.
+- The "Keyboard" button in a session window chooses where this computer's keys go. "Session" — all keys go to the remote computer. "Mac" — the keys stay in this computer's application and none go to the session; the mouse still works in the session as usual. Hover the button for a tooltip explaining both modes.
 - The size of a dynamic connection's window is saved when the window closes and restored on the next open — including when the connection did not succeed. A full-screen window does not change its size. For a fixed connection the window always equals the remote screen.
 - The green button on Mac moves the dynamic session window and the editor window to a separate desktop. A fixed session's window is tied to the remote screen size, so the button only maximizes it.
 - Remote cursor shapes are drawn by the application over the picture, so the cursor in the session may lag behind the mouse by about one frame.

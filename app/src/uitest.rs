@@ -160,6 +160,34 @@ pub fn click<A: eframe::App>(ctx: &egui::Context, app: &mut A, size: Vec2, pos: 
     click_with(ctx, app, size, pos, PointerButton::Primary);
 }
 
+/// Moves the pointer to `pos`, lets egui's tooltip delay pass and says whether `text` appeared.
+pub fn wait_for_tooltip<A: eframe::App>(
+    ctx: &egui::Context,
+    app: &mut A,
+    size: Vec2,
+    pos: Pos2,
+    text: &str,
+) -> bool {
+    frame(ctx, app, size, vec![Event::PointerMoved(pos)]);
+    let mut time = ctx.input(|input| input.time);
+    for _ in 0..20 {
+        time += 0.1;
+        let shapes = frame_raw(
+            ctx,
+            app,
+            RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size)),
+                time: Some(time),
+                ..Default::default()
+            },
+        );
+        if texts(&shapes).iter().any(|(label, _)| label == text) {
+            return true;
+        }
+    }
+    false
+}
+
 /// Moves onto `from`, presses, moves to `to`, lets go.
 pub fn drag<A: eframe::App>(ctx: &egui::Context, app: &mut A, size: Vec2, from: Pos2, to: Pos2) {
     frame(ctx, app, size, vec![Event::PointerMoved(from)]);
