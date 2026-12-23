@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Ferrite RDP
+Comment=Cross-platform remote desktop client
+Exec=ferrite-rdp
+Icon=io.ferrite.FerriteRDP
+Terminal=false
+Categories=Network;RemoteAccess;
+StartupWMClass=io.ferrite.FerriteRDP

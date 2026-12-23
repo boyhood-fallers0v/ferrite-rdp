@@ -16,7 +16,8 @@ A cross-platform RDP client in Rust for macOS, Windows and Linux — a replaceme
 
 - RDP over TCP/TLS and NLA/CredSSP via IronRDP.
 - Connection manager: name, address, port, user, domain, password, notes, resolution, display mode.
-- Every session is a separate window or a tab in one window; choose in "Settings → Sessions". Several sessions can be open at the same time in either mode.
+- Every session is a separate window or a tab in one window; choose in "Settings → Sessions". Several sessions can be open at the same time in either mode. Tabs can be reordered by dragging them with the mouse; Esc cancels a drag.
+- Opening a connection that already has a tab shows and focuses that tab. It does not start a second RDP session or close the existing tab.
 - Preview of the last session screen: on the card and as a small image in the compact-list row.
 - Dynamic resolution when resizing the session window; fixed mode for an unchanged resolution.
 - Clipboard between this computer and the guest: text, images, files; synchronization for the active session window only. Inside a session, copying uses this system's keys.
@@ -36,9 +37,9 @@ A cross-platform RDP client in Rust for macOS, Windows and Linux — a replaceme
 
 Prebuilt archives are on the [Releases](https://github.com/boyhood-fallers0v/ferrite-rdp/releases/latest) page.
 
-- **macOS (Apple Silicon)** — `ferrite-rdp-0.3.2-macos-arm64.zip`, with an ad-hoc signed `Ferrite RDP.app`. Unzip it, move the app to Applications and open it.
-- **Windows (x86-64)** — `ferrite-rdp-0.3.2-windows-x86_64.zip`. Unzip it and run `ferrite-rdp.exe`.
-- **Linux (x86-64)** — `ferrite-rdp-0.3.2-linux-x86_64.tar.gz`. Extract it, then run `./ferrite-rdp` (needs a Wayland or X11 desktop with OpenGL).
+- **macOS (Apple Silicon)** — `ferrite-rdp-0.3.3-macos-arm64.zip`, with an ad-hoc signed `Ferrite RDP.app`. Unzip it, move the app to Applications and open it.
+- **Windows (x86-64)** — `ferrite-rdp-0.3.3-windows-x86_64.zip`. Unzip it and run `ferrite-rdp.exe`.
+- **Linux (x86-64)** — `ferrite-rdp-0.3.3-linux-x86_64.tar.gz`. Extract it, then run `./install.sh` (installs to `~/.local`) to add Ferrite RDP and its icon to the application menu, or run `./ferrite-rdp` directly (needs a Wayland or X11 desktop with OpenGL).
 
 The Windows and Linux binaries are not code-signed; the macOS app is ad-hoc signed. All three archives are assembled from binaries produced by the [build workflow](.github/workflows/build.yml); the source code to build them yourself is below.
 
@@ -184,7 +185,8 @@ Ferrite RDP exchanges connections through standard `.rdp` files: Windows App, ms
 
 ## Window behavior
 
-- Tab mode: all connections open in one window, and the top bar is a compact one-line tab strip. The dot left of the name is the state (green — connected, yellow — connecting or asking for a password, red — session ended), and the active tab has an accent underline. The cross at the upper right closes only its own tab, "Disconnect" closes the shown one; the last tab closes the window. Tabs shrink as more open, but stop at the width of their complete title — no ellipsis. A horizontal bar then appears under the tabs; the strip scrolls with the wheel or touchpad over it, by dragging the bar, and always brings the newly opened tab into view.
+- Tab mode: all connections open in one window, and the top bar is a compact one-line tab strip. The dot left of the name is the state (green — connected, yellow — connecting or asking for a password, red — session ended), and the active tab has an accent underline. The cross at the upper right closes only its own tab, "Disconnect" closes the shown one; the last tab closes the window. As more tabs open, each narrows only down to its own complete title — no ellipsis. When even those minimum widths do not fit, the strip scrolls: triangular arrows appear at its left and right ends, and a horizontal bar appears under the tabs. The strip also scrolls with the wheel or touchpad, by dragging the bar, and always brings the newly opened tab into view.
+- Tabs in a session window reorder live while dragged: the tab follows the pointer with a shadow and accent outline, leaves an empty slot behind, and the other tabs shift as soon as it crosses them. Near the edges the strip scrolls during the drag; Esc cancels. The session that is shown and the running connections do not change when the tabs move.
 - The connected desktop fills the whole window below the strip or toolbar, with no gutter around it. Fixed-size connections keep their aspect ratio.
 - Switching tabs does not reconnect sessions: background ones keep receiving the picture and clipboard, but only the shown tab may announce new clipboard contents to this computer. The remote screen size follows the window of the shown tab; fixed connections are drawn as-is in the window.
 - The "Disconnect", "Ctrl+Alt+Del" and "Keyboard" buttons apply to the shown tab and use the same compact scale as the strip: 26 pt high, 12 pt labels and 8×3 pt padding. A tab with no saved password has no session buttons — it shows a sign-in form, and "Cancel" closes the tab.

@@ -29,6 +29,8 @@ const TAB_TOP: f32 = 4.0;
 const TAB_GAP: f32 = 2.0;
 /// The thin bar under the tabs that appears when they no longer fit horizontally.
 const TAB_SCROLLBAR_HEIGHT: f32 = 3.0;
+/// Width of the triangular scroll buttons at the ends of an overflowing strip.
+const TAB_SCROLL_ARROW_WIDTH: f32 = 22.0;
 const TAB_TITLE_SIZE: f32 = 12.5;
 const TAB_TEXT_LEFT: f32 = 9.0;
 const TAB_DOT: f32 = 8.0;
@@ -158,6 +160,14 @@ pub struct TabsApp {
     tab_scroll: f32,
     /// Whether the tab that shows has to be brought into view on this frame.
     reveal_active: bool,
+    /// The tab under the pointer while it is dragged to another place.
+    tab_drag: Option<TabDrag>,
+}
+
+struct TabDrag {
+    id: String,
+    /// Where the pointer grabbed the tab, from its left edge.
+    grab_offset: f32,
 }
 
 impl TabsApp {
@@ -195,6 +205,7 @@ impl TabsApp {
             allow_close: false,
             tab_scroll: 0.0,
             reveal_active: true,
+            tab_drag: None,
         }
     }
 
@@ -226,12 +237,28 @@ impl TabsApp {
         self.reveal_active = true;
         self.sync_title();
         self.publish();
+        self.bring_window_forward();
+    }
+
+    fn bring_window_forward(&self) {
         // The window comes forward for a tab the manager asked for: the click on the card
         // happened in another window, and a tab added behind it would go unnoticed.
         self.ctx
             .send_viewport_cmd(egui::ViewportCommand::Minimized(false));
         self.ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
         self.ctx.request_repaint();
+    }
+
+    /// Shows a tab that is already open. A request for an open connection must not start a
+    /// second RDP session for it: that would take over the old session and close its tab.
+    fn activate_tab(&mut self, index: usize) {
+        if index >= self.tabs.len() {
+            return;
+        }
+        self.active = index;
+        self.reveal_active = true;
+        self.sync_title();
+        self.bring_window_forward();
     }
 
     fn clamp_active(&mut self) {
@@ -314,7 +341,15 @@ impl TabsApp {
                 continue;
             };
             if let Some(connection) = store.connection(id).cloned() {
-                self.add_tab(connection);
+                if let Some(index) = self
+                    .tabs
+                    .iter()
+                    .position(|tab| tab.connection_id() == connection.id)
+                {
+                    self.activate_tab(index);
+                } else {
+                    self.add_tab(connection);
+                }
                 opened = true;
             }
         }
@@ -453,9 +488,9 @@ impl TabsApp {
                     Stroke::new(1.0, palette.border),
                 );
 
-                // Tabs shrink like the tabs of a browser, but never below the width of
-                // their complete title. Only then does the strip start to scroll.
-                let title_width = self
+                // Each tab shrinks from its usual width down to its own complete title.
+                // Only when even those minimums do not fit does the strip start to scroll.
+                let title_widths: Vec<f32> = self
                     .tabs
                     .iter()
                     .map(|tab| {
@@ -468,27 +503,49 @@ impl TabsApp {
                             .rect
                             .width()
                     })
-                    .fold(0.0_f32, f32::max);
-                let min_tab_width = (title_width + TAB_CHROME_WIDTH + 2.0)
-                    .ceil()
-                    .max(TAB_MIN_WIDTH);
-                let tab_width = if self.tabs.is_empty() {
-                    TAB_WIDTH
-                } else {
-                    let count = self.tabs.len() as f32;
-                    let fit =
-                        ((tabs_rect.width() - TAB_GAP * (count - 1.0)).max(0.0) / count).floor();
-                    fit.min(TAB_WIDTH.max(min_tab_width)).max(min_tab_width)
-                };
-                let content_width = self.tabs.len() as f32 * (tab_width + TAB_GAP) - TAB_GAP;
-                let max_scroll = (content_width - tabs_rect.width()).max(0.0);
+                    .collect();
+                let minimum_widths: Vec<f32> = title_widths
+                    .iter()
+                    .map(|width| (width + TAB_CHROME_WIDTH + 2.0).ceil().max(TAB_MIN_WIDTH))
+                    .collect();
+                let preferred_widths: Vec<f32> = minimum_widths
+                    .iter()
+                    .map(|width| width.max(TAB_WIDTH))
+                    .collect();
+                let mut tab_widths =
+                    fit_tab_widths(&preferred_widths, &minimum_widths, tabs_rect.width());
+                let mut content_width = tab_content_width(&tab_widths);
+                let mut view_rect = tabs_rect;
+                let mut has_arrows = false;
+                if content_width > tabs_rect.width() + 0.01 {
+                    let arrow_view_width =
+                        (tabs_rect.width() - 2.0 * TAB_SCROLL_ARROW_WIDTH).max(0.0);
+                    let arrow_widths =
+                        fit_tab_widths(&preferred_widths, &minimum_widths, arrow_view_width);
+                    let arrow_content = tab_content_width(&arrow_widths);
+                    if arrow_content > arrow_view_width + 0.01 {
+                        tab_widths = arrow_widths;
+                        content_width = arrow_content;
+                        view_rect = egui::Rect::from_min_max(
+                            pos2(tabs_rect.left() + TAB_SCROLL_ARROW_WIDTH, tabs_rect.top()),
+                            pos2(
+                                tabs_rect.right() - TAB_SCROLL_ARROW_WIDTH,
+                                tabs_rect.bottom(),
+                            ),
+                        );
+                        has_arrows = true;
+                    }
+                }
+                let max_scroll = (content_width - view_rect.width()).max(0.0);
+                let tab_start =
+                    |index: usize| tab_widths[..index].iter().sum::<f32>() + TAB_GAP * index as f32;
                 if self.reveal_active && !self.tabs.is_empty() {
-                    let left = self.active as f32 * (tab_width + TAB_GAP);
-                    let right = left + tab_width;
+                    let left = tab_start(self.active);
+                    let right = left + tab_widths[self.active];
                     if left < self.tab_scroll {
                         self.tab_scroll = left;
-                    } else if right > self.tab_scroll + tabs_rect.width() {
-                        self.tab_scroll = right - tabs_rect.width();
+                    } else if right > self.tab_scroll + view_rect.width() {
+                        self.tab_scroll = right - view_rect.width();
                     }
                     self.reveal_active = false;
                 }
@@ -510,14 +567,14 @@ impl TabsApp {
 
                 if max_scroll > 0.0 && tabs_rect.width() > 0.0 {
                     let track = egui::Rect::from_min_max(
-                        pos2(tabs_rect.left(), tabs_rect.bottom() - TAB_SCROLLBAR_HEIGHT),
-                        tabs_rect.max,
+                        pos2(view_rect.left(), view_rect.bottom() - TAB_SCROLLBAR_HEIGHT),
+                        view_rect.max,
                     );
-                    let thumb_width = (tabs_rect.width() * tabs_rect.width() / content_width)
-                        .clamp(24.0, tabs_rect.width());
-                    let travel = tabs_rect.width() - thumb_width;
+                    let thumb_width = (view_rect.width() * view_rect.width() / content_width)
+                        .clamp(24.0, view_rect.width());
+                    let travel = view_rect.width() - thumb_width;
                     let thumb_at = |scroll: f32| {
-                        let left = tabs_rect.left()
+                        let left = view_rect.left()
                             + if max_scroll > 0.0 {
                                 scroll / max_scroll * travel
                             } else {
@@ -544,7 +601,7 @@ impl TabsApp {
                         && !thumb.contains(pointer)
                         && travel > 0.0
                     {
-                        self.tab_scroll = ((pointer.x - tabs_rect.left() - thumb_width / 2.0)
+                        self.tab_scroll = ((pointer.x - view_rect.left() - thumb_width / 2.0)
                             / travel)
                             .clamp(0.0, 1.0)
                             * max_scroll;
@@ -555,23 +612,112 @@ impl TabsApp {
                     painter.rect_filled(thumb, CornerRadius::same(2), palette.text_weak);
                 }
 
-                ui.scope_builder(egui::UiBuilder::new().max_rect(tabs_rect), |ui| {
-                    ui.set_clip_rect(tabs_rect.intersect(ui.clip_rect()));
+                if has_arrows {
+                    let step = (view_rect.width() * 0.7).max(TAB_MIN_WIDTH);
+                    let arrow_rect = |left: f32| {
+                        egui::Rect::from_min_size(
+                            pos2(left, tabs_rect.top()),
+                            vec2(TAB_SCROLL_ARROW_WIDTH, tab_height),
+                        )
+                    };
+                    let arrows = [
+                        (
+                            arrow_rect(tabs_rect.left()),
+                            "session_tabs_arrow_left",
+                            std::f32::consts::FRAC_PI_2,
+                            self.tab_scroll > 0.01,
+                            -step,
+                        ),
+                        (
+                            arrow_rect(tabs_rect.right() - TAB_SCROLL_ARROW_WIDTH),
+                            "session_tabs_arrow_right",
+                            -std::f32::consts::FRAC_PI_2,
+                            self.tab_scroll + 0.01 < max_scroll,
+                            step,
+                        ),
+                    ];
+                    let mut arrow_scroll = 0.0;
+                    for (rect, id, rotation, enabled, delta) in arrows {
+                        let response = ui.interact(rect, ui.make_persistent_id(id), Sense::click());
+                        if response.hovered() && enabled {
+                            ui.painter().rect_filled(
+                                rect.shrink(2.0),
+                                CornerRadius::same(5),
+                                palette.surface,
+                            );
+                        }
+                        let color = if enabled {
+                            palette.text
+                        } else {
+                            palette.text_weak.gamma_multiply(0.4)
+                        };
+                        ui.painter().add(egui::Shape::rotated_triangle(
+                            egui::Rect::from_center_size(rect.center(), vec2(8.0, 10.0)),
+                            rotation,
+                            color,
+                        ));
+                        if response.clicked() && enabled {
+                            arrow_scroll = delta;
+                        }
+                        if response.hovered() && enabled {
+                            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                        }
+                    }
+                    if arrow_scroll != 0.0 {
+                        self.tab_scroll = (self.tab_scroll + arrow_scroll).clamp(0.0, max_scroll);
+                        self.ctx.request_repaint();
+                    }
+                }
+
+                let tab_lefts: Vec<f32> = {
+                    let mut lefts = Vec::with_capacity(tab_widths.len());
+                    let mut cursor = view_rect.left() - self.tab_scroll;
+                    for width in &tab_widths {
+                        lefts.push(cursor);
+                        cursor += width + TAB_GAP;
+                    }
+                    lefts
+                };
+                ui.scope_builder(egui::UiBuilder::new().max_rect(view_rect), |ui| {
+                    ui.set_clip_rect(view_rect.intersect(ui.clip_rect()));
+                    let mut drag_start = None;
                     for index in 0..self.tabs.len() {
-                        let left = tabs_rect.left() - self.tab_scroll
-                            + index as f32 * (tab_width + TAB_GAP);
-                        if left + tab_width < tabs_rect.left() || left > tabs_rect.right() {
+                        let left = tab_lefts[index];
+                        let tab_width = tab_widths[index];
+                        if left + tab_width < view_rect.left() || left > view_rect.right() {
                             continue;
                         }
                         let rect = egui::Rect::from_min_size(
-                            pos2(left, tabs_rect.top()),
+                            pos2(left, view_rect.top()),
                             vec2(tab_width, tab_height),
                         );
-                        let (clicked, closed) = ui
+                        let is_dragged = self
+                            .tab_drag
+                            .as_ref()
+                            .is_some_and(|drag| drag.id == self.tabs[index].connection_id());
+                        if is_dragged {
+                            let corner = CornerRadius {
+                                nw: 8,
+                                ne: 8,
+                                sw: 0,
+                                se: 0,
+                            };
+                            // The tab itself travels under the pointer; this quiet slot shows
+                            // where it will land.
+                            ui.painter().rect_filled(rect, corner, palette.surface_alt);
+                            ui.painter().rect_stroke(
+                                rect.shrink(1.0),
+                                corner,
+                                Stroke::new(1.0, palette.border),
+                                egui::StrokeKind::Inside,
+                            );
+                            continue;
+                        }
+                        let (clicked, closed, drag_started) = ui
                             .scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| {
                                 // A tab at the edge of the strip is cut there, not drawn
                                 // over the buttons.
-                                ui.set_clip_rect(tabs_rect.intersect(ui.clip_rect()));
+                                ui.set_clip_rect(view_rect.intersect(ui.clip_rect()));
                                 self.draw_tab(ui, index, tab_width, tab_height)
                             })
                             .inner;
@@ -580,6 +726,81 @@ impl TabsApp {
                         }
                         if closed {
                             close = Some(index);
+                        }
+                        if drag_started {
+                            let grab_offset = ui
+                                .input(|input| input.pointer.press_origin())
+                                .map_or(tab_width / 2.0, |press| press.x - rect.left());
+                            drag_start = Some((index, grab_offset));
+                        }
+                    }
+                    if let Some((index, grab_offset)) = drag_start {
+                        self.tab_drag = Some(TabDrag {
+                            id: self.tabs[index].connection_id().to_owned(),
+                            grab_offset,
+                        });
+                    }
+                    let dragging = self.tab_drag.as_ref().and_then(|drag| {
+                        self.tabs
+                            .iter()
+                            .position(|tab| tab.connection_id() == drag.id)
+                            .map(|index| (index, drag.grab_offset))
+                    });
+                    if let Some((mut from, grab_offset)) = dragging {
+                        let dragged_width = tab_widths[from];
+                        let pointer = ui.input(|input| input.pointer.latest_pos());
+                        let down = ui.input(|input| input.pointer.any_down());
+                        let released = ui.input(|input| input.pointer.any_released());
+                        let cancelled = ui.input(|input| input.key_pressed(egui::Key::Escape));
+                        if cancelled || (!down && !released) {
+                            self.tab_drag = None;
+                            self.ctx.request_repaint();
+                        } else if let Some(pointer) = pointer {
+                            // Near an edge the strip scrolls while the drag stays on it.
+                            if max_scroll > 0.0 {
+                                let before = self.tab_scroll;
+                                if pointer.x < view_rect.left() + 24.0 {
+                                    self.tab_scroll = (self.tab_scroll - 12.0).max(0.0);
+                                } else if pointer.x > view_rect.right() - 24.0 {
+                                    self.tab_scroll = (self.tab_scroll + 12.0).min(max_scroll);
+                                }
+                                if self.tab_scroll != before {
+                                    self.ctx.request_repaint();
+                                }
+                            }
+                            let ghost_left = (pointer.x - grab_offset).clamp(
+                                view_rect.left(),
+                                (view_rect.right() - dragged_width).max(view_rect.left()),
+                            );
+                            let target = tab_drop_index(
+                                &tab_widths,
+                                ghost_left + dragged_width / 2.0,
+                                view_rect.left(),
+                                self.tab_scroll,
+                            );
+                            // Move at once: tabs between the old and the new slot slide now,
+                            // not on release. The pointer keeps the dragged tab under itself.
+                            if target != from {
+                                self.move_tab(from, target);
+                                from = target;
+                            }
+                            if released {
+                                self.tab_drag = None;
+                                self.ctx.request_repaint();
+                            } else {
+                                ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+                                self.paint_dragged_tab(
+                                    ui,
+                                    from,
+                                    ghost_left,
+                                    dragged_width,
+                                    tab_height,
+                                    view_rect,
+                                );
+                            }
+                        } else {
+                            self.tab_drag = None;
+                            self.ctx.request_repaint();
                         }
                     }
                 });
@@ -645,13 +866,19 @@ impl TabsApp {
         }
     }
 
-    /// One tab: `(clicked, its close button clicked)`.
-    fn draw_tab(&mut self, ui: &mut Ui, index: usize, width: f32, height: f32) -> (bool, bool) {
+    /// One tab: `(clicked, its close button clicked, drag started)`.
+    fn draw_tab(
+        &mut self,
+        ui: &mut Ui,
+        index: usize,
+        width: f32,
+        height: f32,
+    ) -> (bool, bool, bool) {
         let palette = self.palette;
         let t = self.t;
         let info = self.tabs[index].tab_info();
         let active = index == self.active;
-        let (rect, response) = ui.allocate_exact_size(vec2(width, height), Sense::click());
+        let (rect, response) = ui.allocate_exact_size(vec2(width, height), Sense::click_and_drag());
         let fill = if active || response.hovered() {
             palette.surface
         } else {
@@ -670,6 +897,14 @@ impl TabsApp {
                 pos2(rect.right() - 8.0, rect.bottom()),
             );
             ui.painter().rect_filled(underline, 1.0, palette.accent);
+        }
+        if response.dragged() {
+            ui.painter().rect_stroke(
+                rect.shrink(1.0),
+                corner,
+                Stroke::new(2.0, palette.accent),
+                egui::StrokeKind::Inside,
+            );
         }
         let mut closed = false;
         // The close button sits in the upper right corner, level with the title line.
@@ -726,8 +961,108 @@ impl TabsApp {
                 );
             },
         );
-        let response = response.on_hover_text(info.tooltip);
-        (response.clicked() && !closed, closed)
+        let clicked = response.clicked() && !closed;
+        let press_origin = ui.input(|input| input.pointer.press_origin());
+        let drag_started = response.drag_started()
+            && !press_origin.is_some_and(|pointer| close_rect.contains(pointer));
+        response.on_hover_text(info.tooltip);
+        (clicked, closed, drag_started)
+    }
+
+    /// The tab that follows the pointer while it is being dragged. The normal tab stays
+    /// behind as an empty slot; a shadow and the accent outline lift this one above the rest.
+    fn paint_dragged_tab(
+        &self,
+        ui: &Ui,
+        index: usize,
+        left: f32,
+        width: f32,
+        height: f32,
+        tabs_rect: egui::Rect,
+    ) {
+        let palette = self.palette;
+        let info = self.tabs[index].tab_info();
+        let rect = egui::Rect::from_min_size(pos2(left, tabs_rect.top()), vec2(width, height));
+        let corner = CornerRadius {
+            nw: 8,
+            ne: 8,
+            sw: 0,
+            se: 0,
+        };
+        let painter = ui
+            .painter()
+            .with_clip_rect(tabs_rect.intersect(ui.clip_rect()));
+        painter.add(palette.shadow.as_shape(rect, corner));
+        painter.rect_filled(rect, corner, palette.surface);
+        painter.rect_stroke(
+            rect.shrink(0.5),
+            corner,
+            Stroke::new(1.5, palette.accent),
+            egui::StrokeKind::Inside,
+        );
+        if index == self.active {
+            let underline = egui::Rect::from_min_max(
+                pos2(rect.left() + 8.0, rect.bottom() - 2.0),
+                pos2(rect.right() - 8.0, rect.bottom()),
+            );
+            painter.rect_filled(underline, 1.0, palette.accent);
+        }
+        painter.circle_filled(
+            pos2(rect.left() + TAB_TEXT_LEFT + TAB_DOT / 2.0, rect.center().y),
+            TAB_DOT / 2.0,
+            info.dot,
+        );
+        let text_left = rect.left() + TAB_TEXT_LEFT + TAB_DOT + TAB_DOT_GAP;
+        let text_right = rect.right() - TAB_CLOSE_RIGHT - TAB_CLOSE - TAB_CLOSE_GAP;
+        painter
+            .with_clip_rect(
+                egui::Rect::from_min_max(
+                    pos2(text_left, rect.top() + 2.0),
+                    pos2(text_right, rect.bottom() - 2.0),
+                )
+                .intersect(tabs_rect),
+            )
+            .text(
+                pos2(text_left, rect.center().y),
+                egui::Align2::LEFT_CENTER,
+                &info.name,
+                FontId::proportional(TAB_TITLE_SIZE),
+                palette.text,
+            );
+        painter.text(
+            pos2(
+                rect.right() - TAB_CLOSE_RIGHT - TAB_CLOSE / 2.0,
+                rect.top() + TAB_CLOSE_TOP + TAB_CLOSE / 2.0,
+            ),
+            egui::Align2::CENTER_CENTER,
+            "×",
+            FontId::proportional(14.0),
+            palette.text_weak,
+        );
+    }
+
+    /// Puts a dragged tab at another index and keeps the same session shown.
+    fn move_tab(&mut self, from: usize, to: usize) {
+        if from >= self.tabs.len() || from == to {
+            return;
+        }
+        let active_id = self
+            .tabs
+            .get(self.active)
+            .map(|tab| tab.connection_id().to_owned());
+        let tab = self.tabs.remove(from);
+        self.tabs.insert(to.min(self.tabs.len()), tab);
+        if let Some(active_id) = active_id
+            && let Some(index) = self
+                .tabs
+                .iter()
+                .position(|tab| tab.connection_id() == active_id)
+        {
+            self.active = index;
+        }
+        self.sync_title();
+        self.publish();
+        self.ctx.request_repaint();
     }
 
     /// Only the session whose tab shows announces what this computer's clipboard holds.
@@ -736,6 +1071,55 @@ impl TabsApp {
             tab.set_focused(index == self.active && focused);
         }
     }
+}
+
+/// The width of all tabs and the gaps between them.
+fn tab_content_width(widths: &[f32]) -> f32 {
+    widths.iter().sum::<f32>() + TAB_GAP * widths.len().saturating_sub(1) as f32
+}
+
+/// Fits tabs between their preferred and minimum widths. If even the minimums do not fit,
+/// the strip overflows and scrolls rather than cutting a title.
+fn fit_tab_widths(preferred: &[f32], minimum: &[f32], available: f32) -> Vec<f32> {
+    if preferred.is_empty() {
+        return Vec::new();
+    }
+    let gaps = TAB_GAP * (preferred.len() - 1) as f32;
+    let minimum_total = minimum.iter().sum::<f32>() + gaps;
+    let preferred_total = preferred.iter().sum::<f32>() + gaps;
+    if preferred_total <= available {
+        return preferred.to_vec();
+    }
+    if minimum_total >= available {
+        return minimum.to_vec();
+    }
+    let flex = (available - minimum_total) / (preferred_total - minimum_total);
+    minimum
+        .iter()
+        .zip(preferred)
+        .map(|(minimum, preferred)| minimum + (preferred - minimum) * flex)
+        .collect()
+}
+
+/// The index whose slot centre is closest to the dragged tab's centre.
+fn tab_drop_index(widths: &[f32], pointer_x: f32, left: f32, scroll: f32) -> usize {
+    if widths.len() <= 1 {
+        return 0;
+    }
+    let pointer_x = pointer_x - left + scroll;
+    let mut start = 0.0;
+    let mut closest = 0;
+    let mut distance = f32::INFINITY;
+    for (index, width) in widths.iter().enumerate() {
+        let centre = start + width / 2.0;
+        let this_distance = (centre - pointer_x).abs();
+        if this_distance < distance {
+            distance = this_distance;
+            closest = index;
+        }
+        start += width + TAB_GAP;
+    }
+    closest
 }
 
 /// A button of the tab strip: smaller text, tighter padding and softer corners than the
@@ -889,8 +1273,8 @@ mod tests {
         wait_for_tooltip, widget_rects,
     };
     use egui::{
-        Context, Event, Modifiers, MouseWheelSource, MouseWheelUnit, RawInput, Rect, Shape,
-        TouchPhase, Vec2, pos2, vec2,
+        Context, Event, Modifiers, MouseWheelSource, MouseWheelUnit, PointerButton, RawInput, Rect,
+        Shape, TouchPhase, Vec2, pos2, vec2,
     };
 
     const WINDOW: Vec2 = Vec2::new(1024.0, 768.0);
@@ -969,7 +1353,8 @@ mod tests {
     fn tab_rect_for(ctx: &Context, painted: &[(String, Rect)], name: &str) -> Option<Rect> {
         let title = strip_title(painted, name)?;
         widget_rects(ctx, |widget| {
-            is_click_target(widget)
+            // A tab also senses drag, so it is not the plain click-target helper.
+            widget.sense.senses_click()
                 && widget.rect.width() > 40.0
                 && widget.rect.contains(title.center())
         })
@@ -1163,6 +1548,56 @@ mod tests {
     }
 
     #[test]
+    fn a_request_for_an_open_connection_shows_its_tab_instead_of_opening_another() {
+        let first = rdptest::start_test_server();
+        let second = rdptest::start_test_server();
+        let requests = tempfile::tempdir().expect("requests");
+        let (ctx, mut app, _dir, connections) = window_of_tabs(
+            &[first, second],
+            &["First", "Second"],
+            Some(requests.path().to_path_buf()),
+        );
+        app.add_tab(connections[0].clone());
+        app.add_tab(connections[1].clone());
+        settle(&ctx, &mut app);
+        assert_eq!(app.active, 1);
+        let ids: Vec<String> = app
+            .tabs
+            .iter()
+            .map(|tab| tab.connection_id().to_owned())
+            .collect();
+        let first_title = app.tabs[0].window_title();
+
+        ask_for_tab(requests.path(), &connections[0].id).expect("request for the open tab");
+        app.last_request_scan = Instant::now() - REQUEST_SCAN;
+        let _ = frame(&ctx, &mut app, WINDOW, Vec::new());
+
+        assert_eq!(app.tabs.len(), 2, "no second session was opened");
+        assert_eq!(app.active, 0, "the click shows the existing first tab");
+        assert_eq!(
+            app.title, first_title,
+            "the window title follows the shown tab"
+        );
+        assert_eq!(app.tabs[0].connection_id(), connections[0].id);
+        assert!(app.tabs[0].is_connected(), "the old session keeps running");
+        assert_eq!(
+            app.tabs
+                .iter()
+                .map(|tab| tab.connection_id().to_owned())
+                .collect::<Vec<_>>(),
+            ids,
+            "the tab order did not change"
+        );
+
+        // A repeated click on the tab that is already shown is a no-op as well.
+        ask_for_tab(requests.path(), &connections[0].id).expect("repeated request");
+        app.last_request_scan = Instant::now() - REQUEST_SCAN;
+        let _ = frame(&ctx, &mut app, WINDOW, Vec::new());
+        assert_eq!(app.tabs.len(), 2);
+        assert_eq!(app.active, 0);
+    }
+
+    #[test]
     fn the_strip_has_no_words_of_its_own() {
         let server = rdptest::start_test_server();
         let (ctx, mut app, _dir, connections) = window_of_tabs(&[server], &["Office"], None);
@@ -1259,6 +1694,79 @@ mod tests {
             opened.left() >= 0.0 && opened.right() <= WINDOW.x,
             "{opened:?}"
         );
+    }
+
+    #[test]
+    fn tabs_take_a_new_place_when_dragged() {
+        let (ctx, mut app, _dir, _connections) = window_of_tabs(&[], &[], None);
+        for index in 0..3 {
+            app.add_tab(tab_without_password(index));
+        }
+        let painted = texts(&frame(&ctx, &mut app, WINDOW, Vec::new()));
+        let first = strip_title(&painted, "Office 0").expect("the first title");
+        let second_title = strip_title(&painted, "Office 1").expect("the second title");
+        let third = strip_title(&painted, "Office 2").expect("the third title");
+        let active_id = app.tabs[app.active].connection_id().to_owned();
+
+        let press = |pos, pressed| Event::PointerButton {
+            pos,
+            button: PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::default(),
+        };
+        frame(
+            &ctx,
+            &mut app,
+            WINDOW,
+            vec![Event::PointerMoved(third.center())],
+        );
+        frame(&ctx, &mut app, WINDOW, vec![press(third.center(), true)]);
+
+        // Passing the middle tab moves it right while the pointer is still held.
+        frame(
+            &ctx,
+            &mut app,
+            WINDOW,
+            vec![Event::PointerMoved(second_title.center())],
+        );
+        let order: Vec<&str> = app.tabs.iter().map(|tab| tab.connection_id()).collect();
+        assert_eq!(order, ["tab-0", "tab-2", "tab-1"]);
+        assert_eq!(app.tabs[app.active].connection_id(), active_id);
+
+        let shapes = frame(
+            &ctx,
+            &mut app,
+            WINDOW,
+            vec![Event::PointerMoved(first.center())],
+        );
+
+        let order: Vec<&str> = app.tabs.iter().map(|tab| tab.connection_id()).collect();
+        // Reaching the first tab shifts the group again, still before the button is released.
+        assert_eq!(order, ["tab-2", "tab-0", "tab-1"]);
+        assert_eq!(app.tabs[app.active].connection_id(), active_id);
+        assert!(app.tab_drag.is_some());
+        assert!(
+            texts(&shapes).iter().any(|(label, _)| label == "Office 2"),
+            "the tab follows the pointer while it is being dragged"
+        );
+
+        frame(&ctx, &mut app, WINDOW, vec![press(first.center(), false)]);
+        assert!(app.tab_drag.is_none());
+
+        let painted = texts(&frame(&ctx, &mut app, WINDOW, Vec::new()));
+        let third = strip_title(&painted, "Office 2").expect("the moved title");
+        let first = strip_title(&painted, "Office 0").expect("the first title");
+        let second = strip_title(&painted, "Office 1").expect("the second title");
+        assert!(third.left() < first.left() && first.left() < second.left());
+    }
+
+    #[test]
+    fn a_tab_drop_uses_the_visible_slots_after_scrolling() {
+        let widths = [100.0; 3];
+        assert_eq!(tab_drop_index(&widths, 150.0, 100.0, 0.0), 0);
+        assert_eq!(tab_drop_index(&widths, 252.0, 100.0, 102.0), 2);
+        assert_eq!(tab_drop_index(&widths, 0.0, 100.0, 0.0), 0);
+        assert_eq!(tab_drop_index(&widths, 900.0, 100.0, 0.0), 2);
     }
 
     #[test]
@@ -1375,6 +1883,68 @@ mod tests {
             }],
         );
         assert!(app.tab_scroll > 0.0, "the touchpad scrolled the strip");
+    }
+
+    #[test]
+    fn an_overflowing_strip_has_left_and_right_arrow_buttons() {
+        let (ctx, mut app, _dir, _connections) = window_of_tabs(&[], &[], None);
+        for index in 0..14 {
+            app.add_tab(tab_without_password(index));
+        }
+        let _ = frame(&ctx, &mut app, WINDOW, Vec::new());
+        app.active = 0;
+        app.tab_scroll = 0.0;
+        app.reveal_active = false;
+        let _ = frame(&ctx, &mut app, WINDOW, Vec::new());
+
+        let arrow = |ctx: &Context| {
+            let mut arrows = widget_rects(ctx, |widget| {
+                widget.sense.senses_click()
+                    && widget.rect.width() <= TAB_SCROLL_ARROW_WIDTH + 1.0
+                    && widget.rect.height() > 20.0
+            });
+            arrows.sort_by(|left, right| left.left().total_cmp(&right.left()));
+            arrows
+        };
+        let arrows = arrow(&ctx);
+        assert_eq!(arrows.len(), 2, "{arrows:?}");
+        assert!(arrows[0].left() < arrows[0].right());
+        assert!(arrows[1].right() <= WINDOW.x);
+
+        // At the left edge the left arrow is disabled; the right one scrolls forward.
+        click(&ctx, &mut app, WINDOW, arrows[0].center());
+        assert_eq!(app.tab_scroll, 0.0);
+        click(&ctx, &mut app, WINDOW, arrows[1].center());
+        assert!(app.tab_scroll > 0.0, "the right arrow scrolls the strip");
+        let scrolled = app.tab_scroll;
+        let arrows = arrow(&ctx);
+        click(&ctx, &mut app, WINDOW, arrows[0].center());
+        assert!(
+            app.tab_scroll < scrolled,
+            "the left arrow scrolls the strip back"
+        );
+
+        // With no overflow there are no arrow buttons.
+        let single = tempfile::tempdir().expect("single");
+        let (ctx, mut app, _dir, _connections) =
+            window_of_tabs(&[], &[], Some(single.path().to_path_buf()));
+        app.add_tab(tab_without_password(0));
+        let _ = frame(&ctx, &mut app, WINDOW, Vec::new());
+        assert_eq!(arrow(&ctx).len(), 0);
+    }
+
+    #[test]
+    fn tabs_shrink_to_their_own_title_widths_before_scrolling() {
+        let preferred = [188.0, 188.0, 188.0];
+        let minimum = [72.0, 120.0, 100.0];
+        let fitted = fit_tab_widths(&preferred, &minimum, 400.0);
+        assert!(fitted[0] < fitted[1], "each tab keeps its own text width");
+        assert!(fitted[2] < fitted[1]);
+        assert!(fitted[0] >= minimum[0] && fitted[1] >= minimum[1]);
+        assert!((tab_content_width(&fitted) - 400.0).abs() < 0.01);
+        assert_eq!(fit_tab_widths(&preferred, &minimum, 1000.0), preferred);
+        assert_eq!(fit_tab_widths(&preferred, &minimum, 290.0), minimum);
+        assert!(tab_content_width(&minimum) > 290.0, "it scrolls now");
     }
 
     #[test]

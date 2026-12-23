@@ -95,6 +95,9 @@ fn main() -> eframe::Result {
 pub fn viewport(title: impl Into<String>) -> egui::ViewportBuilder {
     egui::ViewportBuilder::default()
         .with_title(title)
+        // Matches the installed .desktop file on Linux (Wayland uses it to find the icon)
+        // and groups every Ferrite window under one application on Windows.
+        .with_app_id("io.ferrite.FerriteRDP")
         .with_icon(app_icon())
 }
 
